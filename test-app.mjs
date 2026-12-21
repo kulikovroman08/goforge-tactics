@@ -34,3 +34,33 @@ assert.equal(a.run("valid({version:1,attempts:[],recent:[],active:{id:'missing'}
 a.run('state.mode="topic"; state.topic="System Design"; next()');
 assert.equal(a.run("byId.get(state.active.id).topic"),"System Design");
 console.log("OK: multi-step, resume, scoring, hints, persistence, backup schema, topic mode");
+
+
+ // A stale tab must not overwrite progress recorded by a newer tab.
+ storage.clear();
+ let first=launch(),second=launch();
+ first.run('state.active={id:"ptr-copy-01",order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false}; finish()');
+ assert.equal(first.run("state.attempts.length"),1);
+ second.run('state.active={id:"ptr-copy-02",order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false}; finish()');
+ assert.equal(second.run("storageConflict"),true);
+ assert.equal(launch().run("state.attempts[0].id"),"ptr-copy-01");
+ assert.equal(launch().run("state.attempts.length"),1);
+ // Review should return an unseen variant of a failed family, not a random topic.
+ storage.clear();
+ a=launch();
+ a.run('state.attempts=[{id:"ptr-copy-01",templateId:"ptr-copy",topic:"Go · Указатели",clean:false,at:Date.now()}];state.mode="review"');
+ assert.equal(a.run("pick().templateId"),"ptr-copy");
+ assert.notEqual(a.run("pick().id"),"ptr-copy-01");
+ // Clean solutions advance the review schedule; errors reset it.
+ a.run('state.attempts=[1,2,3].map(at=>({id:"ptr-copy-01",templateId:"ptr-copy",clean:true,at}))');
+ assert.equal(a.run('progress().get("ptr-copy").due'),3+7*86400000);
+ a.run('state.attempts.push({id:"ptr-copy-01",templateId:"ptr-copy",clean:false,at:4})');
+ assert.equal(a.run('progress().get("ptr-copy").due'),4);
+ assert.equal(a.run('progress().get("ptr-copy").streak'),0);
+ // A future review must not displace a due or new family.
+ a.run('state=fresh();state.mode="topic";state.topic=byId.get("ptr-copy-01").topic;state.attempts=[{id:"ptr-copy-01",templateId:"ptr-copy",clean:true,at:Date.now()}]');
+ for(let i=0;i<50;i++)assert.notEqual(a.run("pick().templateId"),"ptr-copy");
+ // An empty review queue is valid.
+ a.run('state=fresh();state.mode="review"');
+ assert.equal(a.run("pick()"),null);
+ console.log("OK: stale-tab protection, unseen variants, review intervals, future-review priority");
