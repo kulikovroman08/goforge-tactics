@@ -51,6 +51,17 @@ for(const t of tasks.filter(t=>t.steps&&t.templateId!=="combo-outbox")){
   }else if(t.templateId==="combo-filter"){
     const a=input.match(/\{([^}]+)\}/)[1].split(",").map(Number);
     finish="fmt.Println(result, ids)";want="["+a.filter(x=>x>0).join(" ")+"] ["+a.join(" ")+"]";
+  }else if(t.templateId==="combo-frequency"){
+    const key=input.match(/"k(\d+)"/)[1];
+    finish='fmt.Println(counts["go"], counts["sql"], counts["k'+key+'"])';want="2 1 1";
+  }else if(t.templateId==="combo-sum"){
+    const a=input.match(/\{([^}]+)\}/)[1].split(",").map(Number);
+    finish="fmt.Println(sum)";want=String(a.reduce((x,y)=>x+y,0));
+  }else if(t.templateId==="combo-binary-search"){
+    finish="fmt.Println(ans)";want="2";
+  }else if(t.templateId==="combo-slice-clone"){
+    const a=input.match(/\{([^}]+)\}/)[1].split(",").map(Number);
+    finish="fmt.Println(src, dst)";want="["+a.join(" ")+"] ["+[a[2],a[1],a[2]].join(" ")+"]";
   }else if(t.templateId==="combo-mutex"){
     const n=Number(t.question.match(/прибавь (\d+)/)[1]);
     finish="fmt.Println(count)";want=String(n);
