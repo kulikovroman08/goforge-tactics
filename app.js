@@ -13,7 +13,36 @@ function title(t){view.append(el("h2",t))}
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 const topics=()=>[...new Set(TASKS.map(t=>t.topic))];
 function progress(){const m=new Map();for(const a of state.attempts){const p=m.get(a.templateId)||{n:0,ok:0,streak:0,last:0,due:0};p.n++;p.ok+=Number(a.clean);p.streak=a.clean?p.streak+1:0;p.last=a.at;p.due=a.at+(a.clean?[1,3,7,14,30][Math.min(p.streak-1,4)]*day:0);m.set(a.templateId,p)}return m}
-function pick(){let pool=TASKS.filter(t=>state.mode!=="topic"||t.topic===state.topic),p=progress();if(state.mode==="review")pool=pool.filter(t=>p.has(t.templateId)&&p.get(t.templateId).streak===0);if(!pool.length)return null;const recent=state.recent.slice(-5),far=pool.filter(t=>!recent.includes(t.templateId));if(far.length)pool=far;const ids=new Set(state.attempts.map(a=>a.id));const groups=[pool.filter(t=>p.has(t.templateId)&&p.get(t.templateId).streak===0),pool.filter(t=>p.has(t.templateId)&&p.get(t.templateId).streak>0),pool.filter(t=>!p.has(t.templateId))];const r=Math.random(),order=r<.4?[0,1,2]:r<.75?[1,2,0]:[2,0,1];for(const i of order){if(!groups[i].length)continue;let g=groups[i],due=g.filter(t=>p.get(t.templateId)?.due<=Date.now());if(due.length)g=due;const unseen=g.filter(t=>!ids.has(t.id));if(unseen.length)g=unseen;const recentAttempts=state.attempts.slice(-20),rate=recentAttempts.length?recentAttempts.filter(a=>a.clean).length/recentAttempts.length:.5;const target=rate>=.8?3:rate>=.5?2:1;const preferred=g.filter(t=>t.difficulty<=target);return shuffle(preferred.length&&Math.random()<.8?preferred:g)[0]}return shuffle(pool)[0]}
+function pick(){
+ const p=progress(),now=Date.now(),recent=state.recent.slice(-5),ids=new Set(state.attempts.map(a=>a.id));
+ const families=new Map();
+ for(const t of TASKS){
+  if(state.mode==="topic"&&t.topic!==state.topic)continue;
+  if(state.mode==="review"&&!(p.has(t.templateId)&&p.get(t.templateId).streak===0))continue;
+  if(!families.has(t.templateId))families.set(t.templateId,[]);
+  families.get(t.templateId).push(t);
+ }
+ let keys=[...families.keys()];if(!keys.length)return null;
+ const far=keys.filter(k=>!recent.includes(k));if(far.length)keys=far;
+ const groups=[keys.filter(k=>p.has(k)&&p.get(k).streak===0),keys.filter(k=>p.has(k)&&p.get(k).streak>0&&p.get(k).due<=now),keys.filter(k=>!p.has(k)),keys.filter(k=>p.has(k)&&p.get(k).streak>0&&p.get(k).due>now)];
+ const r=Math.random(),order=r<.4?[0,1,2,3]:r<.75?[1,2,0,3]:[2,0,1,3];
+ for(const index of order){
+  const group=groups[index];if(!group.length)continue;
+  const candidates=group.map(k=>{
+   const variants=families.get(k),unseen=variants.filter(t=>!ids.has(t.id)),pool=unseen.length?unseen:variants;
+   const history=state.attempts.filter(a=>a.topic===pool[0].topic).slice(-20);
+   const rate=history.length>=5?history.filter(a=>a.clean).length/history.length:.5;
+   const target=rate>=.8?3:rate>=.5?2:1;
+   const preferred=pool.filter(t=>t.difficulty<=target);
+   return {pool,preferred};
+  });
+  const eligible=candidates.filter(c=>c.preferred.length);
+  const prefer=eligible.length&&Math.random()<.8;
+  const selected=shuffle(prefer?eligible:candidates)[0];
+  return shuffle(prefer?selected.preferred:selected.pool)[0];
+ }
+ return null;
+}
 function next(){const t=pick();if(!t){state.active=null;save();go("home");notice.textContent="Нет нерешённых ошибок в этом режиме.";return}state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
 function start(mode,topic=null){if(state.active&&!state.active.solved&&!confirm("Начать новую задачу вместо текущей?"))return;state.mode=mode;state.topic=topic;next()}
 function steps(t){return t.steps||[{question:t.question,answers:t.answers,hint:t.hint}]}
