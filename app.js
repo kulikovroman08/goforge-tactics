@@ -4,7 +4,7 @@ const view=document.getElementById("view"), notice=document.getElementById("noti
 const fresh=()=>({version:1,attempts:[],active:null,recent:[],reports:[],mode:"mix",topic:null});
 let state=fresh(), page="home", lastSaved=null, storageConflict=false;
 function validReports(r){return r===undefined||Array.isArray(r)&&r.every(x=>x&&typeof x.id==="string"&&Number.isInteger(x.step)&&x.step>=0&&["unclear","bug","explanation","other"].includes(x.reason)&&typeof x.note==="string"&&Number.isFinite(x.at)&&x.task&&typeof x.task.question==="string"&&Array.isArray(x.task.answers))}
-function valid(s){return s&&validReports(s.reports)&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
+function valid(s){return s&&(s.mixTopics===undefined||Array.isArray(s.mixTopics)&&s.mixTopics.every(x=>typeof x==="string"))&&validReports(s.reports)&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
 try{const raw=localStorage.getItem(KEY);lastSaved=raw;if(raw){const parsed=JSON.parse(raw);if(valid(parsed))state={...parsed,reports:parsed.reports||[]};else notice.textContent="Сохранение не распознано. Импортируйте резервную копию."}}catch(e){notice.textContent="Хранилище недоступно: сделайте резервную копию."}
 function checkStorage(){
  if(storageConflict)return false;
@@ -40,6 +40,17 @@ function pick(){
   families.get(t.templateId).push(t);
  }
  let keys=[...families.keys()];if(!keys.length)return null;
+ if(state.mode==="mix"){
+  const available=[...new Set(keys.map(k=>families.get(k)[0].topic))];
+  const recentTopics=(state.mixTopics||state.attempts.slice(-28).map(a=>a.topic)).filter(x=>available.includes(x));
+  const last=recentTopics.slice(-1)[0];
+  const candidates=available.filter(x=>x!==last);
+  const pool=candidates.length?candidates:available;
+  // Choose the least recently visited topic; randomize ties.
+  const oldest=Math.min(...pool.map(x=>recentTopics.lastIndexOf(x)));
+  const selected=shuffle(pool.filter(x=>recentTopics.lastIndexOf(x)===oldest))[0];
+  keys=keys.filter(k=>families.get(k)[0].topic===selected);
+ }
  const far=keys.filter(k=>!recent.includes(k));if(far.length)keys=far;
  const groups=[keys.filter(k=>p.has(k)&&p.get(k).streak===0),keys.filter(k=>p.has(k)&&p.get(k).streak>0&&p.get(k).due<=now),keys.filter(k=>!p.has(k)),keys.filter(k=>p.has(k)&&p.get(k).streak>0&&p.get(k).due>now)];
  const r=Math.random(),order=r<.4?[0,1,2,3]:r<.75?[1,2,0,3]:[2,0,1,3];
@@ -60,7 +71,7 @@ function pick(){
  }
  return null;
 }
-function next(){if(!checkStorage())return;const t=pick();if(!t){state.active=null;save();go("home");notice.textContent=state.mode==="review"?"Нет неотмеченных ошибок в этом режиме.":"Нет доступных неотмеченных задач.";return}state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
+function next(){if(!checkStorage())return;const t=pick();if(!t){state.active=null;save();go("home");notice.textContent=state.mode==="review"?"Нет неотмеченных ошибок в этом режиме.":"Нет доступных неотмеченных задач.";return}if(state.mode==="mix")state.mixTopics=[...(state.mixTopics||state.attempts.slice(-28).map(a=>a.topic)),t.topic].slice(-28);state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
 function start(mode,topic=null){if(!checkStorage())return;if(state.active&&!state.active.solved&&!confirm("Начать новую задачу вместо текущей?"))return;state.mode=mode;state.topic=topic;next()}
 function steps(t){return t.steps||[{question:t.question,answers:t.answers,hint:t.hint}]}
 function finish(shown=false){
@@ -109,7 +120,7 @@ function reportButton(){
  view.append(button(marked?"⚑ Отмечено — изменить":"⚑ Баг / непонятно",()=>{render();reportForm()},"wide"));
 }
 function go(p){page=p;render();window.scrollTo(0,0)}
-function render(){view.replaceChildren();document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";if(page==="home"){title("Тренировка");const p=panel();p.append(el("small","Без лимита · адаптивный микс"),el("h2","Ежедневная игра"),button(state.active&&!state.active.solved?"Продолжить":"Играть",()=>state.active&&!state.active.solved?go("game"):start("mix"),"wide primary"));const g=el("div",undefined,"grid");g.append(button("Работа над ошибками",()=>start("review")),button("System Design",()=>start("topic","System Design")),button("Все темы",()=>go("topics")),button("Статистика",()=>go("stats")));view.append(g,button("На разбор · "+(state.reports||[]).length,()=>go("reports"),"wide"),el("p",TASKS.length+" позиций · "+new Set(TASKS.map(t=>t.templateId)).size+" шаблонов","muted"));return}
+function render(){view.replaceChildren();document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";if(page==="home"){title("Тренировка");const p=panel();p.append(el("small","Все 28 тем по очереди · адаптивная сложность"),el("h2","Ежедневная игра"),button(state.mode==="mix"&&state.active&&!state.active.solved?"Продолжить микс":"Играть — все темы",()=>state.mode==="mix"&&state.active&&!state.active.solved?go("game"):start("mix"),"wide primary"));if(state.mode!=="mix"&&state.active&&!state.active.solved)p.append(button("Продолжить "+(state.mode==="topic"?state.topic:"работу над ошибками"),()=>go("game"),"wide"));const g=el("div",undefined,"grid");g.append(button("Работа над ошибками",()=>start("review")),button("System Design",()=>start("topic","System Design")),button("Все темы",()=>go("topics")),button("Статистика",()=>go("stats")));view.append(g,button("На разбор · "+(state.reports||[]).length,()=>go("reports"),"wide"),el("p",TASKS.length+" позиций · "+new Set(TASKS.map(t=>t.templateId)).size+" шаблонов","muted"));return}
 if(page==="topics"){title("Темы");for(const t of topics())view.append(button(t+" · "+TASKS.filter(x=>x.topic===t).length,()=>start("topic",t),"wide"));return}
 if(page==="game"){
  const a=state.active;if(!a){go("home");return}
