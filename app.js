@@ -2,10 +2,25 @@
 const TASKS=window.TASKS, byId=new Map(TASKS.map(t=>[t.id,t])), KEY="goforge-tactics-v1", day=86400000;
 const view=document.getElementById("view"), notice=document.getElementById("notice");
 const fresh=()=>({version:1,attempts:[],active:null,recent:[],mode:"mix",topic:null});
-let state=fresh(), page="home";
+let state=fresh(), page="home", lastSaved=null, storageConflict=false;
 function valid(s){return s&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
-try{const raw=localStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);if(valid(parsed))state=parsed;else notice.textContent="Сохранение не распознано. Импортируйте резервную копию."}}catch(e){notice.textContent="Хранилище недоступно: сделайте резервную копию."}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));return true}catch(e){notice.textContent="Не удалось сохранить прогресс на телефоне. Экспортируйте копию.";return false}}
+try{const raw=localStorage.getItem(KEY);lastSaved=raw;if(raw){const parsed=JSON.parse(raw);if(valid(parsed))state=parsed;else notice.textContent="Сохранение не распознано. Импортируйте резервную копию."}}catch(e){notice.textContent="Хранилище недоступно: сделайте резервную копию."}
+function checkStorage(){
+ if(storageConflict)return false;
+ try{
+  if(localStorage.getItem(KEY)!==lastSaved){
+   storageConflict=true;
+   notice.textContent="Прогресс изменён в другой вкладке. Эта вкладка больше не записывает данные. Экспортируйте её прогресс при необходимости и обновите страницу.";
+   return false;
+  }
+ }catch(e){return true}
+ return true;
+}
+function save(){try{
+ if(!checkStorage())return false;
+ const raw=JSON.stringify(state);localStorage.setItem(KEY,raw);lastSaved=raw;return true;
+}catch(e){notice.textContent="Не удалось сохранить прогресс на телефоне. Экспортируйте копию.";return false}}
+if(typeof window.addEventListener==="function")window.addEventListener("storage",e=>{if(e.key===KEY||e.key===null)checkStorage()});
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n};
 function button(txt,fn,cls){const n=el("button",txt,cls);n.onclick=fn;return n}
 function panel(){const n=el("div",undefined,"panel");view.append(n);return n}
@@ -43,11 +58,12 @@ function pick(){
  }
  return null;
 }
-function next(){const t=pick();if(!t){state.active=null;save();go("home");notice.textContent="Нет нерешённых ошибок в этом режиме.";return}state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
-function start(mode,topic=null){if(state.active&&!state.active.solved&&!confirm("Начать новую задачу вместо текущей?"))return;state.mode=mode;state.topic=topic;next()}
+function next(){if(!checkStorage())return;const t=pick();if(!t){state.active=null;save();go("home");notice.textContent="Нет нерешённых ошибок в этом режиме.";return}state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
+function start(mode,topic=null){if(!checkStorage())return;if(state.active&&!state.active.solved&&!confirm("Начать новую задачу вместо текущей?"))return;state.mode=mode;state.topic=topic;next()}
 function steps(t){return t.steps||[{question:t.question,answers:t.answers,hint:t.hint}]}
 function finish(shown=false){
- const a=state.active,t=byId.get(a.id);if(a.solved)return;
+ if(!checkStorage())return;
+ const a=state.active;if(!a||a.solved)return;const t=byId.get(a.id);
  const i=a.step||0,all=steps(t),current=all[i];
  a.totalErrors=(a.totalErrors||0)+a.bad.length;
  a.usedHelp=Boolean(a.usedHelp||a.hint||shown);
@@ -72,7 +88,7 @@ if(page==="game"){
  }
  title(current.question);
  for(const k of a.order){
-   const b=button(current.answers[k],()=>{if(k===0)finish();else{a.bad.push(k);save();render()}},"wide"+(a.solved&&k===0?" correct":a.bad.includes(k)?" wrong":""));
+   const b=button(current.answers[k],()=>{if(!checkStorage())return;if(k===0)finish();else{a.bad.push(k);save();render()}},"wide"+(a.solved&&k===0?" correct":a.bad.includes(k)?" wrong":""));
    b.disabled=a.solved||a.bad.includes(k);view.append(b)
  }
  if(a.solved){const p=panel(),clean=!(a.usedHelp||a.hint||a.shown||a.totalErrors||a.bad.length);
@@ -81,9 +97,9 @@ if(page==="game"){
  if(a.bad.length)view.append(el("p","Неверный ход. Попробуй ещё.","bad"));
  if(a.hint)view.append(el("p",current.hint,"panel"));
  const g=el("div",undefined,"actions");
- g.append(button("Подсказка",()=>{a.hint=true;save();render()}),button(all.length>1?"Показать ход":"Решение",()=>finish(true)));
+ g.append(button("Подсказка",()=>{if(!checkStorage())return;a.hint=true;save();render()}),button(all.length>1?"Показать ход":"Решение",()=>finish(true)));
  view.append(g);return
 }
 if(page==="stats"){title("Прогресс");const n=state.attempts.length,ok=state.attempts.filter(a=>a.clean).length;const p=panel();p.append(el("h2",ok+" / "+n),el("p","Самостоятельно · "+(n?Math.round(100*ok/n):0)+"%"),el("p","Ошибок: "+state.attempts.reduce((s,a)=>s+(a.errors||0),0)+" · с подсказками: "+state.attempts.filter(a=>a.hint).length));for(const topic of topics()){const a=state.attempts.filter(x=>x.topic===topic),k=a.filter(x=>x.clean).length;const p=panel(),line=el("div",undefined,"line");line.append(el("span",topic),el("span",k+"/"+a.length));const bar=el("div",undefined,"bar"),span=el("span");span.style.width=(a.length?100*k/a.length:0)+"%";bar.append(span);p.append(line,bar)}return}
-if(page==="settings"){title("Настройки");const p=panel();p.append(el("p","Прогресс хранится на этом устройстве. Очистка данных браузера может его удалить."),button("Экспорт прогресса",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="goforge-progress-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)},"wide"));const f=el("input");f.type="file";f.accept=".json,application/json";f.hidden=true;f.onchange=async()=>{try{const s=JSON.parse(await f.files[0].text());if(!valid(s))throw Error("Неверный формат");if(confirm("Заменить текущий прогресс резервной копией?")){state=s;save();go("home");notice.textContent="Прогресс импортирован."}}catch(e){notice.textContent="Не удалось импортировать: "+e.message}};p.append(button("Импорт прогресса",()=>f.click(),"wide"),f);view.append(el("p","Установка: меню Chrome → Добавить на главный экран / Установить приложение.","muted"));return}}
+if(page==="settings"){title("Настройки");const p=panel();p.append(el("p","Прогресс хранится на этом устройстве. Очистка данных браузера может его удалить."),button("Экспорт прогресса",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="goforge-progress-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)},"wide"));const f=el("input");f.type="file";f.accept=".json,application/json";f.hidden=true;f.onchange=async()=>{try{const s=JSON.parse(await f.files[0].text());if(!valid(s))throw Error("Неверный формат");if(confirm("Заменить текущий прогресс резервной копией?")){if(!checkStorage())return;const previous=state;state=s;if(save()){go("home");notice.textContent="Прогресс импортирован."}else{state=previous;render()}}}catch(e){notice.textContent="Не удалось импортировать: "+e.message}};p.append(button("Импорт прогресса",()=>f.click(),"wide"),f);view.append(el("p","Установка: меню Chrome → Добавить на главный экран / Установить приложение.","muted"));return}}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.page));render();if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{notice.textContent="Офлайн-режим не активирован."});
