@@ -18,5 +18,6 @@ jobs:
           cache: false
       - run: node --check app.js
       - run: node --check sw.js
+      - run: node generate-variants.mjs --check
       - run: node validate.mjs
       - run: node test-app.mjs
