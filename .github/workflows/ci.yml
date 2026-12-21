@@ -19,3 +19,4 @@ jobs:
       - run: node --check app.js
       - run: node --check sw.js
       - run: node validate.mjs
+      - run: node test-app.mjs
