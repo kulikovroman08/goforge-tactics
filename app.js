@@ -1,10 +1,11 @@
 "use strict";
 const TASKS=window.TASKS, byId=new Map(TASKS.map(t=>[t.id,t])), KEY="goforge-tactics-v1", day=86400000;
 const view=document.getElementById("view"), notice=document.getElementById("notice");
-const fresh=()=>({version:1,attempts:[],active:null,recent:[],mode:"mix",topic:null});
+const fresh=()=>({version:1,attempts:[],active:null,recent:[],reports:[],mode:"mix",topic:null});
 let state=fresh(), page="home", lastSaved=null, storageConflict=false;
-function valid(s){return s&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
-try{const raw=localStorage.getItem(KEY);lastSaved=raw;if(raw){const parsed=JSON.parse(raw);if(valid(parsed))state=parsed;else notice.textContent="Сохранение не распознано. Импортируйте резервную копию."}}catch(e){notice.textContent="Хранилище недоступно: сделайте резервную копию."}
+function validReports(r){return r===undefined||Array.isArray(r)&&r.every(x=>x&&typeof x.id==="string"&&Number.isInteger(x.step)&&x.step>=0&&["unclear","bug","explanation","other"].includes(x.reason)&&typeof x.note==="string"&&Number.isFinite(x.at)&&x.task&&typeof x.task.question==="string"&&Array.isArray(x.task.answers))}
+function valid(s){return s&&validReports(s.reports)&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
+try{const raw=localStorage.getItem(KEY);lastSaved=raw;if(raw){const parsed=JSON.parse(raw);if(valid(parsed))state={...parsed,reports:parsed.reports||[]};else notice.textContent="Сохранение не распознано. Импортируйте резервную копию."}}catch(e){notice.textContent="Хранилище недоступно: сделайте резервную копию."}
 function checkStorage(){
  if(storageConflict)return false;
  try{
@@ -30,8 +31,9 @@ const topics=()=>[...new Set(TASKS.map(t=>t.topic))];
 function progress(){const m=new Map();for(const a of state.attempts){const p=m.get(a.templateId)||{n:0,ok:0,streak:0,last:0,due:0};p.n++;p.ok+=Number(a.clean);p.streak=a.clean?p.streak+1:0;p.last=a.at;p.due=a.at+(a.clean?[1,3,7,14,30][Math.min(p.streak-1,4)]*day:0);m.set(a.templateId,p)}return m}
 function pick(){
  const p=progress(),now=Date.now(),recent=state.recent.slice(-5),ids=new Set(state.attempts.map(a=>a.id));
- const families=new Map();
+ const families=new Map(), flagged=new Set((state.reports||[]).map(r=>r.id));
  for(const t of TASKS){
+  if(flagged.has(t.id))continue;
   if(state.mode==="topic"&&t.topic!==state.topic)continue;
   if(state.mode==="review"&&!(p.has(t.templateId)&&p.get(t.templateId).streak===0))continue;
   if(!families.has(t.templateId))families.set(t.templateId,[]);
@@ -58,7 +60,7 @@ function pick(){
  }
  return null;
 }
-function next(){if(!checkStorage())return;const t=pick();if(!t){state.active=null;save();go("home");notice.textContent="Нет нерешённых ошибок в этом режиме.";return}state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
+function next(){if(!checkStorage())return;const t=pick();if(!t){state.active=null;save();go("home");notice.textContent=state.mode==="review"?"Нет неотмеченных ошибок в этом режиме.":"Нет доступных неотмеченных задач.";return}state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
 function start(mode,topic=null){if(!checkStorage())return;if(state.active&&!state.active.solved&&!confirm("Начать новую задачу вместо текущей?"))return;state.mode=mode;state.topic=topic;next()}
 function steps(t){return t.steps||[{question:t.question,answers:t.answers,hint:t.hint}]}
 function finish(shown=false){
@@ -74,8 +76,40 @@ function finish(shown=false){
  state.attempts.push({id:t.id,templateId:t.templateId,topic:t.topic,skill:t.skill,at:Date.now(),clean:!a.usedHelp&&!a.totalErrors,errors:a.totalErrors,hint:a.usedHelp});
  state.recent.push(t.templateId);state.recent=state.recent.slice(-20);save();render()
 }
+const reasons={unclear:"Непонятное условие",bug:"Возможная ошибка в задаче или ответе",explanation:"Непонятное объяснение",other:"Другое замечание"};
+function reportTask(reason,note=""){
+ if(!checkStorage()||!state.active||!Object.hasOwn(reasons,reason))return false;
+ const a=state.active,t=byId.get(a.id),i=a.step||0,s=steps(t)[i];
+ const previous=state.reports||[];
+ const report={id:t.id,templateId:t.templateId,topic:t.topic,step:i,reason,note:String(note).trim().slice(0,2000),at:Date.now(),task:{question:s.question,goal:t.question,code:t.code||"",answers:[...s.answers],hint:s.hint,explanation:t.explanation,moves:[...(a.moves||[])],wrongAnswers:a.bad.map(k=>s.answers[k])}};
+ state.reports=[...previous.filter(r=>r.id!==t.id||r.step!==i),report];
+ if(!save()){state.reports=previous;return false}
+ return true;
+}
+function reportForm(){
+ const a=state.active;if(!a)return;
+ const existing=(state.reports||[]).find(r=>r.id===a.id&&r.step===(a.step||0));
+ const p=panel();p.append(el("h2","Что непонятно?"),el("small","Отметка не начисляет штраф и исключает эту позицию из автоматического подбора до снятия отметки."));
+ const select=el("select");for(const [k,v] of Object.entries(reasons)){const option=el("option",v);option.value=k;select.append(option)}select.value=existing?.reason||"unclear";
+ const input=el("textarea");input.placeholder="Комментарий (необязательно)";input.maxLength=2000;input.rows=3;input.value=existing?.note||"";
+ p.append(select,input,button("Сохранить отметку",()=>{if(reportTask(select.value,input.value)){notice.textContent="Задача отмечена для разбора.";render()}},"wide primary"),button("Отметить и пропустить",()=>{if(reportTask(select.value,input.value)){notice.textContent="Задача отмечена. Пропуск без начисления XP.";next()}},"wide"),button("Отмена",render,"wide"));
+}
+function removeReport(id,step){
+ if(!checkStorage())return;
+ const previous=state.reports||[];state.reports=previous.filter(r=>r.id!==id||r.step!==step);
+ if(!save())state.reports=previous;render();
+}
+function reportExport(){
+ const reports=state.reports||[];
+ const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,kind:"goforge-task-reports",reports},null,2)],{type:"application/json"}));
+ const a=el("a");a.href=url;a.download="goforge-reports-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function reportButton(){
+ const marked=(state.reports||[]).some(r=>r.id===state.active.id&&r.step===(state.active.step||0));
+ view.append(button(marked?"⚑ Отмечено — изменить":"⚑ Баг / непонятно",()=>{render();reportForm()},"wide"));
+}
 function go(p){page=p;render();window.scrollTo(0,0)}
-function render(){view.replaceChildren();document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";if(page==="home"){title("Тренировка");const p=panel();p.append(el("small","Без лимита · адаптивный микс"),el("h2","Ежедневная игра"),button(state.active&&!state.active.solved?"Продолжить":"Играть",()=>state.active&&!state.active.solved?go("game"):start("mix"),"wide primary"));const g=el("div",undefined,"grid");g.append(button("Работа над ошибками",()=>start("review")),button("System Design",()=>start("topic","System Design")),button("Все темы",()=>go("topics")),button("Статистика",()=>go("stats")));view.append(g,el("p",TASKS.length+" позиций · "+new Set(TASKS.map(t=>t.templateId)).size+" шаблонов","muted"));return}
+function render(){view.replaceChildren();document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";if(page==="home"){title("Тренировка");const p=panel();p.append(el("small","Без лимита · адаптивный микс"),el("h2","Ежедневная игра"),button(state.active&&!state.active.solved?"Продолжить":"Играть",()=>state.active&&!state.active.solved?go("game"):start("mix"),"wide primary"));const g=el("div",undefined,"grid");g.append(button("Работа над ошибками",()=>start("review")),button("System Design",()=>start("topic","System Design")),button("Все темы",()=>go("topics")),button("Статистика",()=>go("stats")));view.append(g,button("На разбор · "+(state.reports||[]).length,()=>go("reports"),"wide"),el("p",TASKS.length+" позиций · "+new Set(TASKS.map(t=>t.templateId)).size+" шаблонов","muted"));return}
 if(page==="topics"){title("Темы");for(const t of topics())view.append(button(t+" · "+TASKS.filter(x=>x.topic===t).length,()=>start("topic",t),"wide"));return}
 if(page==="game"){
  const a=state.active;if(!a){go("home");return}
@@ -92,14 +126,25 @@ if(page==="game"){
    b.disabled=a.solved||a.bad.includes(k);view.append(b)
  }
  if(a.solved){const p=panel(),clean=!(a.usedHelp||a.hint||a.shown||a.totalErrors||a.bad.length);
-   p.append(el("strong",clean?"Верно! +10 XP":"Разбор · 0 XP",clean?"ok":""),el("p",t.explanation),button("Следующая задача",next,"wide primary"));return
+   p.append(el("strong",clean?"Верно! +10 XP":"Разбор · 0 XP",clean?"ok":""),el("p",t.explanation),button("Следующая задача",next,"wide primary"));reportButton();return
  }
  if(a.bad.length)view.append(el("p","Неверный ход. Попробуй ещё.","bad"));
  if(a.hint)view.append(el("p",current.hint,"panel"));
  const g=el("div",undefined,"actions");
  g.append(button("Подсказка",()=>{if(!checkStorage())return;a.hint=true;save();render()}),button(all.length>1?"Показать ход":"Решение",()=>finish(true)));
- view.append(g);return
+ view.append(g);reportButton();return
+}
+if(page==="reports"){
+ title("Задачи на разбор");const reports=state.reports||[];
+ view.append(el("p","Отметки сохраняются на устройстве. Экспортируй файл и пришли в чат для проверки."));
+ if(!reports.length){view.append(el("p","Пока нет отмеченных задач.","muted"));return}
+ view.append(button("Экспорт замечаний ("+reports.length+")",reportExport,"wide primary"));
+ for(const r of [...reports].reverse()){
+  const p=panel();p.append(el("small",r.topic+" · "+r.id+" · ход "+(r.step+1)),el("strong",reasons[r.reason]),el("p",r.task.question));
+  if(r.task.code)p.append(el("pre",r.task.code));if(r.note)p.append(el("p",r.note));
+  const options=el("details"),summary=el("summary","Ответы и объяснение");options.append(summary,...r.task.answers.map((x,i)=>el("p",(i===0?"Эталон: ":"Вариант: ")+x)),el("p",r.task.explanation));p.append(options,button("Снять отметку",()=>{if(confirm("Убрать задачу из списка разбора?"))removeReport(r.id,r.step)},"wide"));
+ }return
 }
 if(page==="stats"){title("Прогресс");const n=state.attempts.length,ok=state.attempts.filter(a=>a.clean).length;const p=panel();p.append(el("h2",ok+" / "+n),el("p","Самостоятельно · "+(n?Math.round(100*ok/n):0)+"%"),el("p","Ошибок: "+state.attempts.reduce((s,a)=>s+(a.errors||0),0)+" · с подсказками: "+state.attempts.filter(a=>a.hint).length));for(const topic of topics()){const a=state.attempts.filter(x=>x.topic===topic),k=a.filter(x=>x.clean).length;const p=panel(),line=el("div",undefined,"line");line.append(el("span",topic),el("span",k+"/"+a.length));const bar=el("div",undefined,"bar"),span=el("span");span.style.width=(a.length?100*k/a.length:0)+"%";bar.append(span);p.append(line,bar)}return}
-if(page==="settings"){title("Настройки");const p=panel();p.append(el("p","Прогресс хранится на этом устройстве. Очистка данных браузера может его удалить."),button("Экспорт прогресса",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="goforge-progress-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)},"wide"));const f=el("input");f.type="file";f.accept=".json,application/json";f.hidden=true;f.onchange=async()=>{try{const s=JSON.parse(await f.files[0].text());if(!valid(s))throw Error("Неверный формат");if(confirm("Заменить текущий прогресс резервной копией?")){if(!checkStorage())return;const previous=state;state=s;if(save()){go("home");notice.textContent="Прогресс импортирован."}else{state=previous;render()}}}catch(e){notice.textContent="Не удалось импортировать: "+e.message}};p.append(button("Импорт прогресса",()=>f.click(),"wide"),f);view.append(el("p","Установка: меню Chrome → Добавить на главный экран / Установить приложение.","muted"));return}}
+if(page==="settings"){title("Настройки");const p=panel();p.append(el("p","Прогресс хранится на этом устройстве. Очистка данных браузера может его удалить."),button("Экспорт прогресса",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="goforge-progress-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)},"wide"));const f=el("input");f.type="file";f.accept=".json,application/json";f.hidden=true;f.onchange=async()=>{try{const s=JSON.parse(await f.files[0].text());if(!valid(s))throw Error("Неверный формат");if(confirm("Заменить текущий прогресс резервной копией?")){if(!checkStorage())return;const previous=state;state={...s,reports:s.reports||[]};if(save()){go("home");notice.textContent="Прогресс импортирован."}else{state=previous;render()}}}catch(e){notice.textContent="Не удалось импортировать: "+e.message}};p.append(button("Импорт прогресса",()=>f.click(),"wide"),f);view.append(el("p","Установка: меню Chrome → Добавить на главный экран / Установить приложение.","muted"));return}}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.page));render();if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{notice.textContent="Офлайн-режим не активирован."});
