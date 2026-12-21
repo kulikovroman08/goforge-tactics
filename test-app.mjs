@@ -86,3 +86,27 @@ console.log("OK: multi-step, resume, scoring, hints, persistence, backup schema,
  assert.equal(a.run('valid({version:1,attempts:[],recent:[],active:null})'),true);
  assert.equal(a.run('valid({version:1,attempts:[],recent:[],active:null,reports:[{}]})'),false);
  console.log("OK: task reports, snapshot, deduplication, persistence, skip, legacy backups");
+
+
+ // Daily mix covers all eligible topics before repeating, even on skips.
+ storage.clear();a=launch();
+ a.run('state.mode="mix";state.mixTopics=[]');
+ const visited=[];
+ const available=a.run('topics().length');
+ for(let i=0;i<available*2;i++){
+  a.run('next()');
+  visited.push(a.run('byId.get(state.active.id).topic'));
+ }
+ assert.equal(new Set(visited.slice(0,available)).size,available);
+ assert.equal(new Set(visited.slice(available)).size,available);
+ for(let i=1;i<visited.length;i++)assert.notEqual(visited[i],visited[i-1]);
+ a=launch();
+ const last=a.run('state.mixTopics.at(-1)');
+ a.run('next()');
+ assert.notEqual(a.run('byId.get(state.active.id).topic'),last);
+ a.run('state.mode="topic";state.topic="Go · Указатели";next()');
+ assert.equal(a.run('byId.get(state.active.id).topic'),"Go · Указатели");
+ a.run('start("mix")');
+ assert.equal(a.run('state.mode'),"mix");
+ assert.equal(a.run('state.topic'),null);
+ console.log("OK: daily mix topic rotation, persistence, topic isolation");
