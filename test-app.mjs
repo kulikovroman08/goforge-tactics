@@ -1,0 +1,36 @@
+import fs from "node:fs";
+import vm from "node:vm";
+import assert from "node:assert/strict";
+const storage=new Map();
+function launch(){
+ const nodes=new Map();
+ const node=()=>({textContent:"",className:"",style:{},dataset:{},append(){},replaceChildren(){},click(){},disabled:false});
+ const ctx=vm.createContext({window:{scrollTo(){}},document:{getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement:node,querySelectorAll(){return []}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},navigator:{},confirm:()=>true,console});
+ vm.runInContext(fs.readFileSync("tasks.js","utf8"),ctx);
+ vm.runInContext(fs.readFileSync("app.js","utf8"),ctx);
+ return {run:s=>vm.runInContext(s,ctx)};
+}
+let a=launch();
+a.run('state.active={id:"combo-reverse-01",order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false}; save(); go("game"); finish()');
+assert.equal(a.run("state.active.step"),1);
+assert.equal(a.run("state.attempts.length"),0);
+a=launch();
+assert.equal(a.run("state.active.step"),1);
+assert.equal(a.run("state.active.moves.length"),1);
+a.run('go("game"); state.active.bad.push(1); save(); finish(); finish()');
+assert.equal(a.run("state.attempts.length"),1);
+assert.equal(a.run("state.attempts[0].clean"),false);
+assert.equal(a.run("state.attempts[0].errors"),1);
+a.run("finish()");
+assert.equal(a.run("state.attempts.length"),1);
+a.run('state.active={id:"ptr-copy-01",order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false}; finish()');
+assert.equal(a.run("state.attempts[1].clean"),true);
+a.run('state.active={id:"ptr-copy-02",order:[0,1,2,3],bad:[],hint:true,shown:false,solved:false}; finish()');
+assert.equal(a.run("state.attempts[2].clean"),false);
+a=launch();
+assert.equal(a.run("state.attempts.length"),3);
+assert.equal(a.run("valid(JSON.parse(JSON.stringify(state)))"),true);
+assert.equal(a.run("valid({version:1,attempts:[],recent:[],active:{id:'missing'}})"),false);
+a.run('state.mode="topic"; state.topic="System Design"; next()');
+assert.equal(a.run("byId.get(state.active.id).topic"),"System Design");
+console.log("OK: multi-step, resume, scoring, hints, persistence, backup schema, topic mode");
