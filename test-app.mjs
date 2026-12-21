@@ -64,3 +64,25 @@ console.log("OK: multi-step, resume, scoring, hints, persistence, backup schema,
  a.run('state=fresh();state.mode="review"');
  assert.equal(a.run("pick()"),null);
  console.log("OK: stale-tab protection, unseen variants, review intervals, future-review priority");
+
+
+ // Reports persist, keep the original question, exclude flagged tasks, and do not award XP.
+ storage.clear();a=launch();
+ a.run('state.active={id:"ptr-copy-01",order:[0,1,2,3],bad:[1],hint:false,shown:false,solved:false,step:0,moves:[]};save()');
+ assert.equal(a.run('reportTask("unclear","Не понимаю условие")'),true);
+ assert.equal(a.run("state.attempts.length"),0);
+ assert.equal(a.run("state.reports.length"),1);
+ assert.equal(a.run("state.reports[0].task.question"),a.run('byId.get("ptr-copy-01").question'));
+ assert.equal(a.run("state.reports[0].task.wrongAnswers.length"),1);
+ a.run('reportTask("bug","Проверить ответ")');
+ assert.equal(a.run("state.reports.length"),1);
+ a=launch();
+ assert.equal(a.run("state.reports[0].note"),"Проверить ответ");
+ assert.equal(a.run("state.reports[0].reason"),"bug");
+ a.run('state.mode="review";state.attempts=[{id:"ptr-copy-01",templateId:"ptr-copy",topic:"Go · Указатели",clean:false,at:Date.now()}]');
+ for(let i=0;i<30;i++)assert.notEqual(a.run("pick().id"),"ptr-copy-01");
+ a.run('go("reports");removeReport("ptr-copy-01",0)');
+ assert.equal(a.run("state.reports.length"),0);
+ assert.equal(a.run('valid({version:1,attempts:[],recent:[],active:null})'),true);
+ assert.equal(a.run('valid({version:1,attempts:[],recent:[],active:null,reports:[{}]})'),false);
+ console.log("OK: task reports, snapshot, deduplication, persistence, skip, legacy backups");
