@@ -8,6 +8,7 @@ function launch(){
  const ctx=vm.createContext({window:{scrollTo(){}},document:{getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement:node,querySelectorAll(){return []}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},navigator:{},confirm:()=>true,console});
  vm.runInContext(fs.readFileSync("tasks.js","utf8"),ctx);
  vm.runInContext(fs.readFileSync("theory.js","utf8"),ctx);
+ vm.runInContext(fs.readFileSync("sync.js","utf8"),ctx);
  vm.runInContext(fs.readFileSync("app.js","utf8"),ctx);
  return {run:s=>vm.runInContext(s,ctx)};
 }
@@ -141,3 +142,6 @@ assert.equal(a.run('solutionLines(byId.get("slice-copy-short-01")).length'),4);
 assert.equal(a.run("TASKS.every(t=>solutionStages(t).every(s=>typeof s.answer==='string'))"),true);
 assert.equal(a.run("TASKS.filter(t=>t.code).every(t=>guidedSolution(t).lines.length===t.code.split('\\n').filter(x=>x.trim()).length)"),true);
 assert.equal(a.run('guidedSolution(byId.get("loop-continue-09")).specific'),true);
+
+assert.equal(a.run('mergeProgress({...fresh(),attempts:[{id:"a",at:1,clean:true}]},{...fresh(),attempts:[{id:"a",at:1,clean:true},{id:"b",at:2,clean:false}]}).attempts.length'),2);
+assert.equal(a.run('mergeProgress(fresh(),fresh()).attempts.length'),0);
