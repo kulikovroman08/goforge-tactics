@@ -122,9 +122,20 @@ function reportButton(){
 function studyModule(t){return typeof THEORY!=="undefined"&&Object.hasOwn(THEORY,t.templateId)?THEORY[t.templateId]:null}
 function studyHelp(){if(!checkStorage())return false;if(!state.active.solved){state.active.hint=true;state.active.usedHelp=true;return save()!==false}return true}
 function studyPrompt(t,current){return ["GoForge Tactics: "+t.id,"Тема: "+t.topic,"Вопрос: "+current.question,"Код: "+(t.code||"—"),"Варианты: "+current.answers.join(" | "),"Объясни простыми словами, пошагово, с новым примером, применением в production и вопросом для собеседования. Затем проверь моё понимание."].join("\n")}
+function studyLab(t){
+ const root=el("div");let size=2,alias=false,step=0;
+ function draw(){root.replaceChildren();const frames=labFrames(t.templateId,size,alias);if(!frames.length)return;const f=frames[step];
+ root.append(el("h3","🔬 Под капотом"),el("small","Учебная модель: шаги показывают результат, а не реальные инструкции процессора."));
+ if(t.templateId==="slice-copy-short"){const controls=el("div",undefined,"actions");controls.append(button("− длина",()=>{size=Math.max(0,size-1);step=0;draw()}),el("strong","len(dst) = "+size),button("+ длина",()=>{size=Math.min(5,size+1);step=0;draw()}));root.append(controls)}
+ if(t.templateId==="combo-slice-clone")root.append(button(alias?"Режим: общий массив — переключить":"Режим: отдельный массив — переключить",()=>{alias=!alias;step=0;draw()},"wide"));
+ root.append(el("small","Шаг "+(step+1)+" из "+frames.length),el("pre",f.code));
+ for(const r of f.rows){root.append(el("p",r.name));const cells=el("div");cells.style.display="flex";cells.style.gap="6px";cells.style.flexWrap="wrap";for(const [i,v] of r.values.entries()){const cell=el("div");cell.style.border="1px solid currentColor";cell.style.borderRadius="6px";cell.style.padding="6px 12px";cell.append(el("small","["+i+"]"),el("div",String(v)));cells.append(cell)}if(!r.values.length)cells.append(el("small","Нет ячеек по длине"));root.append(cells)}
+ root.append(el("p",f.note));const g=el("div",undefined,"actions"),prev=button("← Назад",()=>{step--;draw()}),next=button("Дальше →",()=>{step++;draw()});prev.disabled=step===0;next.disabled=step===frames.length-1;g.append(prev,next,button("Сначала",()=>{step=0;draw()}));root.append(g);
+ }draw();return root;
+}
 function studyButtons(t,current){
  const m=studyModule(t);
- if(m)view.append(button("📖 Изучить тему",()=>{if(!studyHelp())return;render();const p=panel();p.append(el("h2",m.title),el("p",m.rule),el("pre",m.code));for(const [i,s] of m.steps.entries())p.append(el("p",(i+1)+". "+s));p.append(el("h3","На собеседовании"),el("p",m.interview),el("h3","В production"),el("p",m.production),button("Закрыть теорию",render,"wide"));p.scrollIntoView?.({block:"start"});},"wide"));
+ if(m)view.append(button("📖 Изучить тему",()=>{if(!studyHelp())return;render();const p=panel();p.append(el("h2",m.title),el("p",m.rule),studyLab(t),el("pre",m.code));for(const [i,s] of m.steps.entries())p.append(el("p",(i+1)+". "+s));p.append(el("h3","На собеседовании"),el("p",m.interview),el("h3","В production"),el("p",m.production),button("Закрыть теорию",render,"wide"));p.scrollIntoView?.({block:"start"});},"wide"));
  view.append(button("Скопировать вопрос для ChatGPT",async()=>{if(!studyHelp())return;const prompt=studyPrompt(t,current);try{await navigator.clipboard.writeText(prompt);notice.textContent="Вопрос скопирован. Вставь его в чат проекта GoForge."}catch{const p=panel(),input=el("textarea");input.value=prompt;input.rows=8;p.append(input);input.select?.();notice.textContent="Скопируй вопрос вручную."}},"wide"));
 }
 function go(p){page=p;render();window.scrollTo(0,0)}

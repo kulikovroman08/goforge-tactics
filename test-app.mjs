@@ -122,3 +122,10 @@ console.log("OK: multi-step, resume, scoring, hints, persistence, backup schema,
  a.run('state.active={id:"slice-copy-short-01",order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false};save();finish();studyHelp()');
  assert.equal(a.run('state.attempts[1].clean'),true);
  console.log("OK: theory mapping, assisted scoring, post-solution study");
+
+assert.equal(a.run('labFrames("slice-copy-short",0).at(-1).rows[1].values.length'),0);
+assert.equal(a.run('labFrames("slice-copy-short",5).at(-1).rows[1].values.join(",")'),"7,8,9,0,0");
+assert.equal(a.run('labFrames("go-copy-overlap").at(-1).rows[0].values.join(",")'),"1,1,2,3");
+assert.equal(a.run('labFrames("combo-slice-clone",2,true).at(-1).rows[0].values[0]'),9);
+assert.equal(a.run('labFrames("combo-slice-clone").at(-1).rows[0].values[0]'),1);
+assert.equal(a.run('labFrames("final-slice-delete").at(-1).rows[0].values.join(",")'),"1,3,4");
