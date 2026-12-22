@@ -119,6 +119,14 @@ function reportButton(){
  const marked=(state.reports||[]).some(r=>r.id===state.active.id&&r.step===(state.active.step||0));
  view.append(button(marked?"⚑ Отмечено — изменить":"⚑ Баг / непонятно",()=>{render();reportForm()},"wide"));
 }
+function studyModule(t){return typeof THEORY!=="undefined"&&Object.hasOwn(THEORY,t.templateId)?THEORY[t.templateId]:null}
+function studyHelp(){if(!checkStorage())return false;if(!state.active.solved){state.active.hint=true;state.active.usedHelp=true;return save()!==false}return true}
+function studyPrompt(t,current){return ["GoForge Tactics: "+t.id,"Тема: "+t.topic,"Вопрос: "+current.question,"Код: "+(t.code||"—"),"Варианты: "+current.answers.join(" | "),"Объясни простыми словами, пошагово, с новым примером, применением в production и вопросом для собеседования. Затем проверь моё понимание."].join("\n")}
+function studyButtons(t,current){
+ const m=studyModule(t);
+ if(m)view.append(button("📖 Изучить тему",()=>{if(!studyHelp())return;render();const p=panel();p.append(el("h2",m.title),el("p",m.rule),el("pre",m.code));for(const [i,s] of m.steps.entries())p.append(el("p",(i+1)+". "+s));p.append(el("h3","На собеседовании"),el("p",m.interview),el("h3","В production"),el("p",m.production),button("Закрыть теорию",render,"wide"));p.scrollIntoView?.({block:"start"});},"wide"));
+ view.append(button("Скопировать вопрос для ChatGPT",async()=>{if(!studyHelp())return;const prompt=studyPrompt(t,current);try{await navigator.clipboard.writeText(prompt);notice.textContent="Вопрос скопирован. Вставь его в чат проекта GoForge."}catch{const p=panel(),input=el("textarea");input.value=prompt;input.rows=8;p.append(input);input.select?.();notice.textContent="Скопируй вопрос вручную."}},"wide"));
+}
 function go(p){page=p;render();window.scrollTo(0,0)}
 function render(){view.replaceChildren();document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";if(page==="home"){title("Тренировка");const p=panel();p.append(el("small","Все 28 тем по очереди · адаптивная сложность"),el("h2","Ежедневная игра"),button(state.mode==="mix"&&state.active&&!state.active.solved?"Продолжить микс":"Играть — все темы",()=>state.mode==="mix"&&state.active&&!state.active.solved?go("game"):start("mix"),"wide primary"));if(state.mode!=="mix"&&state.active&&!state.active.solved)p.append(button("Продолжить "+(state.mode==="topic"?state.topic:"работу над ошибками"),()=>go("game"),"wide"));const g=el("div",undefined,"grid");g.append(button("Работа над ошибками",()=>start("review")),button("System Design",()=>start("topic","System Design")),button("Все темы",()=>go("topics")),button("Статистика",()=>go("stats")));view.append(g,button("На разбор · "+(state.reports||[]).length,()=>go("reports"),"wide"),el("p",TASKS.length+" позиций · "+new Set(TASKS.map(t=>t.templateId)).size+" шаблонов","muted"));return}
 if(page==="topics"){title("Темы");for(const t of topics())view.append(button(t+" · "+TASKS.filter(x=>x.topic===t).length,()=>start("topic",t),"wide"));return}
@@ -137,13 +145,13 @@ if(page==="game"){
    b.disabled=a.solved||a.bad.includes(k);view.append(b)
  }
  if(a.solved){const p=panel(),clean=!(a.usedHelp||a.hint||a.shown||a.totalErrors||a.bad.length);
-   p.append(el("strong",clean?"Верно! +10 XP":"Разбор · 0 XP",clean?"ok":""),el("p",t.explanation),button("Следующая задача",next,"wide primary"));reportButton();return
+   p.append(el("strong",clean?"Верно! +10 XP":"Разбор · 0 XP",clean?"ok":""),el("p",t.explanation),button("Следующая задача",next,"wide primary"));studyButtons(t,current);reportButton();return
  }
  if(a.bad.length)view.append(el("p","Неверный ход. Попробуй ещё.","bad"));
  if(a.hint)view.append(el("p",current.hint,"panel"));
  const g=el("div",undefined,"actions");
  g.append(button("Подсказка",()=>{if(!checkStorage())return;a.hint=true;save();render()}),button(all.length>1?"Показать ход":"Решение",()=>finish(true)));
- view.append(g);reportButton();return
+ view.append(g);studyButtons(t,current);reportButton();return
 }
 if(page==="reports"){
  title("Задачи на разбор");const reports=state.reports||[];

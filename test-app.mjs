@@ -7,6 +7,7 @@ function launch(){
  const node=()=>({textContent:"",className:"",style:{},dataset:{},append(){},replaceChildren(){},click(){},disabled:false});
  const ctx=vm.createContext({window:{scrollTo(){}},document:{getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement:node,querySelectorAll(){return []}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},navigator:{},confirm:()=>true,console});
  vm.runInContext(fs.readFileSync("tasks.js","utf8"),ctx);
+ vm.runInContext(fs.readFileSync("theory.js","utf8"),ctx);
  vm.runInContext(fs.readFileSync("app.js","utf8"),ctx);
  return {run:s=>vm.runInContext(s,ctx)};
 }
@@ -110,3 +111,14 @@ console.log("OK: multi-step, resume, scoring, hints, persistence, backup schema,
  assert.equal(a.run('state.mode'),"mix");
  assert.equal(a.run('state.topic'),null);
  console.log("OK: daily mix topic rotation, persistence, topic isolation");
+
+ storage.clear();a=launch();
+ a.run('state.active={id:"slice-copy-short-01",order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false};save()');
+ assert.equal(a.run('studyModule(byId.get(state.active.id)).title'),"copy: длина получателя");
+ assert.equal(a.run('studyModule(byId.get("ptr-copy-01"))'),null);
+ a.run('studyHelp();finish()');
+ assert.equal(a.run('state.attempts[0].clean'),false);
+ assert.equal(a.run('state.attempts[0].hint'),true);
+ a.run('state.active={id:"slice-copy-short-01",order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false};save();finish();studyHelp()');
+ assert.equal(a.run('state.attempts[1].clean'),true);
+ console.log("OK: theory mapping, assisted scoring, post-solution study");
