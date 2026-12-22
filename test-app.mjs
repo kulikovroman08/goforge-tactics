@@ -115,7 +115,7 @@ console.log("OK: multi-step, resume, scoring, hints, persistence, backup schema,
  storage.clear();a=launch();
  a.run('state.active={id:"slice-copy-short-01",order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false};save()');
  assert.equal(a.run('studyModule(byId.get(state.active.id)).title'),"copy: длина получателя");
- assert.equal(a.run('studyModule(byId.get("ptr-copy-01"))'),null);
+ assert.equal(a.run('studyModule(byId.get("ptr-copy-01")).title'),"Go · Указатели");
  a.run('studyHelp();finish()');
  assert.equal(a.run('state.attempts[0].clean'),false);
  assert.equal(a.run('state.attempts[0].hint'),true);
@@ -129,3 +129,6 @@ assert.equal(a.run('labFrames("go-copy-overlap").at(-1).rows[0].values.join(",")
 assert.equal(a.run('labFrames("combo-slice-clone",2,true).at(-1).rows[0].values[0]'),9);
 assert.equal(a.run('labFrames("combo-slice-clone").at(-1).rows[0].values[0]'),1);
 assert.equal(a.run('labFrames("final-slice-delete").at(-1).rows[0].values.join(",")'),"1,3,4");
+
+assert.equal(a.run("TASKS.every(t=>Boolean(studyModule(t)))"),true);
+assert.equal(a.run("Object.keys(TOPIC_THEORY).length"),28);
