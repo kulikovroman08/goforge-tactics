@@ -137,3 +137,7 @@ assert.equal(a.run('pointerTrace(byId.get("ptr-copy-01")).at(-1).vars.x'),70);
 assert.equal(a.run('pointerTrace(byId.get("ptr-copy-01")).at(-1).vars.old'),20);
 assert.equal(a.run('pointerTrace(byId.get("ptr-redirect-01")).at(-1).refs.q'),"x");
 assert.equal(a.run('solutionLines(byId.get("slice-copy-short-01")).length'),4);
+
+assert.equal(a.run("TASKS.every(t=>solutionStages(t).every(s=>typeof s.answer==='string'))"),true);
+assert.equal(a.run("TASKS.filter(t=>t.code).every(t=>guidedSolution(t).lines.length===t.code.split('\\n').filter(x=>x.trim()).length)"),true);
+assert.equal(a.run('guidedSolution(byId.get("loop-continue-09")).specific'),true);

@@ -138,15 +138,15 @@ function solutionPanel(t,current,a){
  p.append(el("h2","Почему такой ответ?"),el("strong","Правильный ответ: "+current.answers[0],"ok"));
  if(t.steps&&a.moves?.length)p.append(el("h3","Все правильные ходы"),el("pre",a.moves.join("\n")));
  if(m)p.append(el("h3","Мини-теория"),el("p",m.rule));
- const trace=pointerTrace(t),lines=solutionLines(t);
+ const trace=pointerTrace(t),guided=guidedSolution(t),lines=guided.lines;
  if(trace.length||lines.length){
- p.append(el("h3","Разбор по строкам"));
+ p.append(el("h3",guided.specific?"Разбор по строкам":"Как читать код"));if(!guided.specific)p.append(el("small","Базовый разбор конструкций, не трассировка выполнения. Индивидуальное объяснение можно запросить через «Баг / непонятно»."));
  for(const [i,s] of (trace.length?trace:lines).entries()){
  p.append(el("small","Строка "+(i+1)),el("pre",s.code),el("p",s.note));
  if(s.vars){const g=el("div");g.style.display="flex";g.style.flexWrap="wrap";g.style.gap="6px";for(const [k,v] of [...Object.entries(s.vars),...Object.entries(s.refs).map(([k,v])=>[k,v===null?"nil":"→ "+v])]){const cell=el("div",k+" = "+v);cell.style.border="1px solid currentColor";cell.style.padding="8px";cell.style.borderRadius="6px";g.append(cell)}p.append(g)}
  }
  }else if(t.code){p.append(el("h3","Код задачи"),el("pre",t.code),el("small","Подробный построчный разбор этого семейства пока не подготовлен."))}
- p.append(el("h3","Главное правило"),el("p",t.explanation));
+ p.append(el("h3","Как прийти к ответу"));for(const s of solutionStages(t)){p.append(el("p",s.question));if(s.hint)p.append(el("p","На что смотреть: "+s.hint));p.append(el("strong","Ответ: "+s.answer));if(s.explanation&&s.explanation!==t.explanation)p.append(el("p",s.explanation))}p.append(el("h3","Главное правило"),el("p",t.explanation));
  if(m){p.append(el("h3","Наглядный пример по теме"),studyLab(t))}
  return p;
 }
