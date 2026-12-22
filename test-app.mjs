@@ -132,3 +132,8 @@ assert.equal(a.run('labFrames("final-slice-delete").at(-1).rows[0].values.join("
 
 assert.equal(a.run("TASKS.every(t=>Boolean(studyModule(t)))"),true);
 assert.equal(a.run("Object.keys(TOPIC_THEORY).length"),28);
+
+assert.equal(a.run('pointerTrace(byId.get("ptr-copy-01")).at(-1).vars.x'),70);
+assert.equal(a.run('pointerTrace(byId.get("ptr-copy-01")).at(-1).vars.old'),20);
+assert.equal(a.run('pointerTrace(byId.get("ptr-redirect-01")).at(-1).refs.q'),"x");
+assert.equal(a.run('solutionLines(byId.get("slice-copy-short-01")).length'),4);

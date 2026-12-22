@@ -133,6 +133,23 @@ function studyLab(t){
  root.append(el("p",f.note));const g=el("div",undefined,"actions"),prev=button("← Назад",()=>{step--;draw()}),next=button("Дальше →",()=>{step++;draw()});prev.disabled=step===0;next.disabled=step===frames.length-1;g.append(prev,next,button("Сначала",()=>{step=0;draw()}));root.append(g);
  }draw();return root;
 }
+function solutionPanel(t,current,a){
+ const p=panel(),m=studyModule(t);
+ p.append(el("h2","Почему такой ответ?"),el("strong","Правильный ответ: "+current.answers[0],"ok"));
+ if(t.steps&&a.moves?.length)p.append(el("h3","Все правильные ходы"),el("pre",a.moves.join("\n")));
+ if(m)p.append(el("h3","Мини-теория"),el("p",m.rule));
+ const trace=pointerTrace(t),lines=solutionLines(t);
+ if(trace.length||lines.length){
+ p.append(el("h3","Разбор по строкам"));
+ for(const [i,s] of (trace.length?trace:lines).entries()){
+ p.append(el("small","Строка "+(i+1)),el("pre",s.code),el("p",s.note));
+ if(s.vars){const g=el("div");g.style.display="flex";g.style.flexWrap="wrap";g.style.gap="6px";for(const [k,v] of [...Object.entries(s.vars),...Object.entries(s.refs).map(([k,v])=>[k,v===null?"nil":"→ "+v])]){const cell=el("div",k+" = "+v);cell.style.border="1px solid currentColor";cell.style.padding="8px";cell.style.borderRadius="6px";g.append(cell)}p.append(g)}
+ }
+ }else if(t.code){p.append(el("h3","Код задачи"),el("pre",t.code),el("small","Подробный построчный разбор этого семейства пока не подготовлен."))}
+ p.append(el("h3","Главное правило"),el("p",t.explanation));
+ if(m){p.append(el("h3","Наглядный пример по теме"),studyLab(t))}
+ return p;
+}
 function studyButtons(t,current){
  const m=studyModule(t);
  if(m)view.append(button("📖 Изучить тему",()=>{if(!studyHelp())return;render();const p=panel();p.append(el("h2",m.title),el("p",m.rule),studyLab(t),el("pre",m.code),el("h3","Разбор текущей задачи"),el("p",t.explanation),el("p","Подсказка: "+current.hint));for(const [i,s] of m.steps.entries())p.append(el("p",(i+1)+". "+s));p.append(el("h3","На собеседовании"),el("p",m.interview),el("h3","В production"),el("p",m.production),button("Закрыть теорию",render,"wide"));p.scrollIntoView?.({block:"start"});},"wide"));
@@ -156,7 +173,7 @@ if(page==="game"){
    b.disabled=a.solved||a.bad.includes(k);view.append(b)
  }
  if(a.solved){const p=panel(),clean=!(a.usedHelp||a.hint||a.shown||a.totalErrors||a.bad.length);
-   p.append(el("strong",clean?"Верно! +10 XP":"Разбор · 0 XP",clean?"ok":""),el("p",t.explanation),button("Следующая задача",next,"wide primary"));studyButtons(t,current);reportButton();return
+   p.append(el("strong",clean?"Верно! +10 XP":"Разбор · 0 XP",clean?"ok":""),button("Следующая задача",next,"wide primary"));solutionPanel(t,current,a);studyButtons(t,current);reportButton();return
  }
  if(a.bad.length)view.append(el("p","Неверный ход. Попробуй ещё.","bad"));
  if(a.hint)view.append(el("p",current.hint,"panel"));
