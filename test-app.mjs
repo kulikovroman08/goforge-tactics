@@ -145,3 +145,8 @@ assert.equal(a.run('guidedSolution(byId.get("loop-continue-09")).specific'),true
 
 assert.equal(a.run('mergeProgress({...fresh(),attempts:[{id:"a",at:1,clean:true}]},{...fresh(),attempts:[{id:"a",at:1,clean:true},{id:"b",at:2,clean:false}]}).attempts.length'),2);
 assert.equal(a.run('mergeProgress(fresh(),fresh()).attempts.length'),0);
+
+assert.equal(a.run('sameProgress({a:1,b:[{x:2,y:3}]},{b:[{y:3,x:2}],a:1})'),true);
+assert.equal(a.run('sameProgress({a:[1,2]},{a:[2,1]})'),false);
+assert.equal(a.run('sameProgress({a:1},{a:2})'),false);
+assert.equal(a.run('sameProgress(mergeProgress(fresh(),fresh()),fresh())'),true);

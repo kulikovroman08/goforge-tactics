@@ -12,6 +12,14 @@ function mergeProgress(local,remote){
  const preferred=latest(local)>=latest(remote)?local:remote;
  return {...preferred,attempts:[...attempts.values()].sort((a,b)=>a.at-b.at),reports:[...reports.values()].sort((a,b)=>a.at-b.at)};
 }
+// JSONB may reorder object keys; compare values, not serialization order.
+function sameProgress(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=="object"||typeof b!=="object")return false;
+ if(Array.isArray(a)!==Array.isArray(b))return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&sameProgress(a[k],b[k]));
+}
 async function cloudRequest(path,method="GET",body,token,prefer){
  const headers={apikey:CLOUD_KEY,"Content-Type":"application/json"};
  if(token)headers.Authorization="Bearer "+token;
@@ -52,18 +60,23 @@ async function cloudSync(){
    if(row&&!valid(row.progress))throw Error("Облачный прогресс не распознан; запись отменена");
    if(!checkStorage())throw Error("Обнови вкладку");
    const snapshot=JSON.stringify(state),merged=row?mergeProgress(state,row.progress):JSON.parse(snapshot);
+   if(!row||!sameProgress(merged,row.progress)){
    let written;
    try{
     written=await cloudRequest(row?path+"&revision=eq."+row.revision:"/rest/v1/user_progress",row?"PATCH":"POST",{user_id:uid,progress:merged,revision:row?row.revision+1:1,updated_at:new Date().toISOString()},token,"return=representation");
    }catch(e){if(!row&&e.status===409)continue;throw e}
    if(!written?.length)continue;
+   }
    if(!checkStorage())throw Error("Обнови вкладку");
    if(JSON.stringify(state)!==snapshot)continue;
+   const changed=!sameProgress(state,merged);
+   if(changed){
    const previous=state;state=merged;cloudApplying=true;
    try{if(!save()){state=previous;throw Error("Не удалось сохранить локально")}}finally{cloudApplying=false}
+   }
    cloudSetStatus("Синхронизировано · "+new Date().toLocaleTimeString());
-   if(page!=="game")render();
-   else document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";
+   if(changed){if(page!=="game")render();
+   else document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";}
    return;
   }
   throw Error("Конфликт изменений. Повторим при следующей синхронизации.");
