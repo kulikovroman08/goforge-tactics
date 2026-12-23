@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import "./design-model.js";
+import "./flow-model.js";
+const F=globalThis.GoForgeFlow,M=globalThis.GoForgeModel;
+const p={...M.cases[0],dau:86400,reads:10,writes:2,peak:1,hit:80};
+const g={nodes:[{id:"client",type:"client"},{id:"a",type:"api",resources:{cap:100}},{id:"d",type:"db",resources:{cap:5}},{id:"o",type:"outbox"},{id:"k",type:"queue"},{id:"w",type:"worker"}],edges:[["client","a"],["a","d"],["d","o"],["o","k"],["k","w"]]};
+const s=F.create();for(let i=0;i<10;i++)F.tick(g,p,s);
+assert.ok(s.stats.d.backlog>0);assert.ok(s.stored.d>0);assert.ok(s.delivered>0);
+assert.equal(F.cost({type:"api",resources:{cpu:2,ram:2}}),2260.8);
+g.nodes[2].down=true;const stored=s.stored.d;F.tick(g,p,s);assert.equal(s.stored.d,stored);assert.ok(s.lost>0);
+const bad={nodes:[{id:"client",type:"client"},{id:"a",type:"api"},{id:"l",type:"lb"},{id:"d",type:"db"}],edges:[["client","a"],["a","l"],["l","d"]]};const b=F.create();F.tick(bad,p,b);F.tick(bad,p,b);
+assert.ok(b.lost>0);assert.equal(b.stored.d,undefined);console.log("OK flow queues, persistence, failures, cost, invalid path");
