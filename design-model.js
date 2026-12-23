@@ -20,11 +20,11 @@ if(live("replica").length&&!replica)notes.push("Для реплики нужны
 if(live("shard").length&&!live("router").length)notes.push("Шардам нужна маршрутизация по ключу; второй сервер сам по себе не шардирование.");
 if(live("queue").length&&!q)notes.push("Kafka не образует полный путь producer → topic → worker.");
 if(validApi.some(a=>live("queue").some(n=>has(a.id,n.id))))notes.push("Прямая публикация после записи БД допускает потерю события; если нужна надёжность, рассмотрите Outbox.");
-if(c.needs.includes("realtime")&&!validApi.some(a=>live("ws").some(n=>has(a.id,n.id))))notes.push("Требование realtime: добавь путь API → WebSocket и продумай доставку получателю.");
+if(c.needs.includes("realtime")&&!live("ws").some(n=>validApi.some(a=>reachable(g,a.id,n.id))))notes.push("Требование realtime: добавь путь от API до WebSocket и продумай доставку получателю.");
 if(c.needs.includes("payment")&&!validApi.some(a=>live("payment").some(n=>has(a.id,n.id))))notes.push("Нет интеграции с внешней оплатой; продумай идемпотентность.");
 if(c.needs.includes("object")&&!validApi.some(a=>live("object").some(n=>has(a.id,n.id))))notes.push("Нет пути к объектному хранилищу файлов.");
 if(validApi.length&&effective+rate.pw>p.dbCapacity*Math.max(1,shards.length)+(replica?p.dbCapacity:0))notes.push("В условной модели нагрузка выше выбранной ёмкости БД. Измерь реальные запросы, затем рассмотри индекс, кеш, реплики или шардирование.");
-if(validApi.length&&rate.pr+rate.pw>validApi.length*p.apiCapacity)notes.push("В условной модели API перегружен. Рассмотри оптимизацию или реплики.");
+if(validApi.length&&rate.pr+rate.pw>validApi.reduce((sum,n)=>sum+(n.resources?.cap??p.apiCapacity),0))notes.push("В условной модели API перегружен. Рассмотри оптимизацию или реплики.");
 if(!notes.length)notes.push("Базовые проверяемые требования выполнены. Объясни компромиссы: схема не доказывает production-ready.");
 return {notes,validApi:validApi.map(n=>n.id),cache,replica,q,effective,rate}}
 root.GoForgeModel={types,cases,calc,initial,reachable,path,inspect};
