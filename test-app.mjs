@@ -150,3 +150,54 @@ assert.equal(a.run('sameProgress({a:1,b:[{x:2,y:3}]},{b:[{y:3,x:2}],a:1})'),true
 assert.equal(a.run('sameProgress({a:[1,2]},{a:[2,1]})'),false);
 assert.equal(a.run('sameProgress({a:1},{a:2})'),false);
 assert.equal(a.run('sameProgress(mergeProgress(fresh(),fresh()),fresh())'),true);
+
+// R02: deletion survives merging, including legacy backups; newer reports can return.
+assert.equal(a.run('mergeProgress({...fresh(),reportDeletes:[{id:"x",step:0,at:2}]},{...fresh(),reports:[{id:"x",step:0,at:1}]}).reports.length'),0);
+assert.equal(a.run('mergeProgress({...fresh(),reportDeletes:[{id:"x",step:0,at:2}]},{...fresh(),reports:[{id:"x",step:0,at:3}]}).reports.length'),1);
+assert.equal(a.run('mergeProgress({...fresh(),sessionAt:20,active:{id:"local"}},{...fresh(),sessionAt:10,active:{id:"remote"}}).active.id'),"local");
+assert.equal(a.run('valid({...fresh(),reportDeletes:[{id:"x",step:0,at:2}]})'),true);
+assert.equal(a.run('valid({...fresh(),reportDeletes:[{}]})'),false);
+console.log("OK: report deletion merge, re-report, session timestamp, legacy schema");
+assert.equal(a.run('TASKS.filter(t=>["ptr-compare","ptr-add","final-ptr-double","final-ptr-swap"].includes(t.templateId)).every(t=>pointerTrace(t).length===t.code.split("\\n").length)'),true);
+assert.equal(a.run('pointerTrace(byId.get("final-ptr-double-01")).at(-1).vars.x'),23);
+assert.equal(a.run('pointerTrace(byId.get("final-ptr-swap-01")).at(-1).vars.y'),63);
+assert.equal(a.run('pointerTrace(byId.get("final-ptr-swap-01")).at(-1).refs.p'),"y");
+console.log("OK: additional pointer traces");
+assert.equal(a.run('TASKS.filter(t=>["slice-copy-short","go-copy-overlap","final-slice-delete","slice-offset"].includes(t.templateId)).every(t=>sliceTaskFrames(t).length>=3)'),true);
+assert.equal(a.run('sliceTaskFrames(byId.get("final-slice-delete-01")).at(-1).rows[0].values.join(",")'),"21,2,3,3");
+assert.equal(a.run('sliceTaskFrames(byId.get("go-copy-overlap-01")).at(-1).rows[0].values.join(",")'),"12,12,35,2");
+assert.equal(a.run('sliceTaskFrames(byId.get("slice-copy-short-01")).at(-1).rows[0].values.join(",")'),"11");
+assert.equal(a.run('sliceTaskFrames(byId.get("slice-offset-01")).at(-1).rows[0].values.join(",")'),"20,90,1");
+console.log('OK: 40 task-specific slice traces');
+assert.equal(a.run('TASKS.filter(t=>["slice-grow","slice-cap-limit","slice-reuse","array-copy","slice-append-param","slice-header","slice-append"].includes(t.templateId)).filter(t=>sliceTaskFrames(t).length>=3).length'),70);
+assert.equal(a.run('sliceTaskFrames(byId.get("slice-reuse-01")).at(-1).rows[0].values.join(",")'),"11,2,51");
+assert.equal(a.run('sliceTaskFrames(byId.get("slice-cap-limit-01")).at(-1).rows[0].values.join(",")'),"11,31,51");
+assert.equal(a.run('sliceTaskFrames(byId.get("slice-append-param-01")).at(-1).rows[1].values.join(",")'),"11,31");
+console.log('OK: 70 additional slice traces');
+assert.equal(a.run('TASKS.filter(t=>["Go · Указатели","Go · Слайсы"].includes(t.topic)).length'),320);
+assert.equal(a.run('TASKS.filter(t=>["Go · Указатели","Go · Слайсы"].includes(t.topic)).every(t=>pointerTrace(t).length>0||sliceTaskFrames(t).length>0)'),true);
+assert.equal(a.run('pointerTrace(byId.get("ptr-local-reassign-01")).at(-1).vars.y'),33);
+assert.equal(a.run('pointerTrace(byId.get("combo-copy-mutate-01")).at(-1).vars.old'),10);
+assert.equal(a.run('sliceTaskFrames(byId.get("combo-filter-01")).at(-1).rows[1].values.join(",")'),"10,30");
+assert.equal(a.run('sliceTaskFrames(byId.get("combo-slice-clone-01")).at(-1).rows[1].values.join(",")'),"2,45,2");
+assert.equal(a.run('sliceTaskFrames(byId.get("final-array-pointer-01")).at(-1).rows[0].values.join(",")'),"21,2");
+console.log('OK: all 320 pointer/slice tasks have frames; selected final states');
+const objectTasks=a.run('TASKS.filter(t=>["Go · Map","Go · Структуры"].includes(t.topic)).map(t=>({id:t.id,family:t.templateId,answer:t.answers[0],frames:mapStructFrames(t)}))');
+assert.equal(objectTasks.length,150);
+for(const t of objectTasks){assert.ok(t.frames.length>=2,t.id);const s=t.frames.at(-1).state;let actual;const arr=v=>'['+v.join(' ')+']';switch(t.family){case 'map-count':actual=`${s.m.go} ${s.m.sql}`;break;case 'map-ok':actual=`${s.v} ${s.ok}`;break;case 'map-delete':case 'map-nil-read':actual=`${s.v} ${s.ok} ${s.len}`;break;case 'map-alias':actual=`${s.M.x} ${s.M.x}`;break;case 'go-clear-map':actual=`${Object.keys(s.M).length} ${Object.keys(s.M).length}`;break;case 'map-struct-value-copy':actual=`${s.m[1].N} ${s.s.N}`;break;case 'map-pointer-field':actual=`${s.S.N} ${s.S.N}`;break;case 'final-map-set':actual=`${s.len} ${s.ok}`;break;case 'struct-copy-slice':actual=`${arr(s.A)} ${arr(s.A)}`;break;case 'go-struct-array-copy':actual=`${arr(s.x.A)} ${arr(s.y.A)}`;break;case 'go-struct-pointer-copy':actual=`${s.x} ${s.x}`;break;case 'final-struct-embed':actual=`${s['x.N']} ${s['x.Base.N']}`;break;case 'go-method-value':case 'go-method-pointer':actual=String(s.u.Name??s.u.N);break;case 'combo-frequency':assert.equal(Object.values(s.counts).reduce((x,y)=>x+y,0),t.frames.length-1,t.id);continue;}assert.equal(actual,t.answer,t.id);}
+console.log('OK: 150 map/struct traces, 140 final answers and 10 frequency totals');
+const loopTasks=a.run('TASKS.filter(t=>["Go · Циклы","Go · Функции"].includes(t.topic)).map(t=>({id:t.id,family:t.templateId,answer:t.answers[0],frames:loopFunctionFrames(t)}))');
+assert.equal(loopTasks.length,200);
+for(const t of loopTasks){assert.ok(t.frames.length>=2,t.id);const s=t.frames.at(-1).state;let actual;switch(t.family){case 'loop-bound':actual='i < len(nums)';break;case 'combo-sum':assert.equal(t.frames[0].state.sum,0,t.id);continue;case 'loop-sum':case 'range-index':case 'loop-break':case 'loop-continue':case 'go-variadic':actual=String(s.sum);break;case 'final-loop-label':case 'final-loop-break-label':actual=String(s.s);break;case 'range-value-copy':actual='['+s.s.join(' ')+']';break;case 'go-variadic-alias':actual='['+s.a.join(' ')+']';break;case 'fn-return':case 'fn-mutate':case 'go-assign-if':actual=String(s.x);break;case 'go-shadow-if':actual=t.frames[1].state.inner+' '+s.x;break;case 'go-multiple-assign':actual=s.x+' '+s.y;break;case 'closure-state':actual=t.frames.slice(1).map(f=>f.state.x).join(' ');break;case 'fn-closure-independent':actual=t.frames.slice(1).map(f=>f.state.returned).join(' ');break;case 'fn-range-capture-modern':case 'fn-range-capture-assignment':actual=s.captured.join(' ');break;}assert.equal(actual,t.answer,t.id);}
+console.log('OK: 200 loop/function traces');
+const sortTasks=a.run('TASKS.filter(t=>["algo-insertion-step","algo-bubble-pass","algo-merge"].includes(t.templateId)).map(t=>({id:t.id,answer:t.answers[0],frames:algorithmFrames(t)}))');
+assert.equal(sortTasks.length,30);
+for(const t of sortTasks){assert.ok(t.frames.length>=3,t.id);const s=t.frames.at(-1).state;assert.equal('['+(s.r??s.s).join(' ')+']',t.answer,t.id);}
+assert.equal(a.run('algorithmFrames(byId.get("algo-insertion-step-01"))[1].state.s.join(",")'),'12,35,35');
+console.log('OK: 30 sorting/merge traces and final answers');
+const searchTasks=a.run('TASKS.filter(t=>["algo-binary-found","algo-binary-missing","algo-lower-bound","combo-binary-search","algo-two-sum-map","algo-prefix-sum","algo-prefix-count","algo-window-max","algo-reverse-loop","combo-reverse","swap","two-pointers"].includes(t.templateId)).map(t=>({id:t.id,family:t.templateId,answer:t.answers[0],code:t.code,frames:algorithmFrames(t)}))');
+assert.equal(searchTasks.length,120);
+for(const t of searchTasks){assert.ok(t.frames.length>=2,t.id);const s=t.frames.at(-1).state,initial=t.frames[0].state;let actual;switch(t.family){case 'algo-binary-found':case 'algo-binary-missing':case 'algo-lower-bound':actual=String(s.ans);break;case 'combo-binary-search':assert.equal(s.ans,initial.s.indexOf(initial.target),t.id);continue;case 'algo-two-sum-map':actual=`${s.j} ${s.i}`;break;case 'algo-prefix-sum':case 'algo-prefix-count':actual=String(s.result);break;case 'algo-window-max':actual=String(s.best);break;case 'algo-reverse-loop':actual='['+s.s.join(' ')+']';break;case 'combo-reverse':assert.deepEqual([...s.s],[...initial.s].reverse(),t.id);continue;case 'swap':assert.deepEqual([...s.s],[initial.s[2],initial.s[1],initial.s[0]],t.id);continue;case 'two-pointers':assert.equal(s.l,initial.l+1,t.id);assert.equal(s.r,initial.r-1,t.id);continue;}assert.equal(actual,t.answer,t.id);}
+assert.equal(a.run('algorithmFrames(byId.get("algo-binary-missing-01")).at(-1).state.l'),2);
+assert.equal(a.run('algorithmFrames(byId.get("algo-prefix-sum-01")).at(-1).state.p.join(",")'),'0,3,23,27,31');
+console.log('OK: 120 search/window/prefix/two-pointer traces and final states');

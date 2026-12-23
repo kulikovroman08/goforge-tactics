@@ -8,9 +8,12 @@ function mergeProgress(local,remote){
  for(const a of [...remote.attempts,...local.attempts])attempts.set(JSON.stringify([a.id,a.at,a.clean,a.errors||0,!!a.hint]),a);
  const reports=new Map();
  for(const r of [...(remote.reports||[]),...(local.reports||[])]){const k=JSON.stringify([r.id,r.step]);if(!reports.has(k)||reports.get(k).at<=r.at)reports.set(k,r)}
- const latest=s=>Math.max(0,...s.attempts.map(a=>a.at),...(s.reports||[]).map(r=>r.at));
+ const deleted=new Map();
+ for(const r of [...(remote.reportDeletes||[]),...(local.reportDeletes||[])]){const k=JSON.stringify([r.id,r.step]);if(!deleted.has(k)||deleted.get(k).at<r.at)deleted.set(k,r)}
+ for(const [k,r] of reports)if(deleted.has(k)&&deleted.get(k).at>=r.at)reports.delete(k);
+ const latest=s=>Math.max(s.sessionAt||0,s.attempts.reduce((n,a)=>Math.max(n,a.at),0),(s.reports||[]).reduce((n,r)=>Math.max(n,r.at),0));
  const preferred=latest(local)>=latest(remote)?local:remote;
- return {...preferred,attempts:[...attempts.values()].sort((a,b)=>a.at-b.at),reports:[...reports.values()].sort((a,b)=>a.at-b.at)};
+ return {...preferred,...(deleted.size?{reportDeletes:[...deleted.values()].sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id)||a.step-b.step)}:{}),attempts:[...attempts.values()].sort((a,b)=>a.at-b.at),reports:[...reports.values()].sort((a,b)=>a.at-b.at)};
 }
 // JSONB may reorder object keys; compare values, not serialization order.
 function sameProgress(a,b){
@@ -24,10 +27,13 @@ async function cloudRequest(path,method="GET",body,token,prefer){
  const headers={apikey:CLOUD_KEY,"Content-Type":"application/json"};
  if(token)headers.Authorization="Bearer "+token;
  if(prefer)headers.Prefer=prefer;
- const res=await fetch(CLOUD_URL+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
- const data=await res.json().catch(()=>null);
+ const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),15000);
+ try{
+ const res=await fetch(CLOUD_URL+path,{method,headers,signal:controller.signal,...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const data=await res.json().catch(e=>{if(controller.signal.aborted)throw e;return null});
  if(!res.ok){const e=new Error(data?.msg||data?.message||data?.error_description||"HTTP "+res.status);e.status=res.status;throw e}
  return data;
+ }finally{clearTimeout(timer)}
 }
 function cloudSetStatus(s){cloudStatus=s;const n=document.getElementById("cloud-status");if(n)n.textContent=s}
 function cloudStoreSession(s){localStorage.setItem(CLOUD_SESSION,JSON.stringify(s));cloudSession=s}
@@ -60,6 +66,7 @@ async function cloudSync(){
    if(row&&!valid(row.progress))throw Error("Облачный прогресс не распознан; запись отменена");
    if(!checkStorage())throw Error("Обнови вкладку");
    const snapshot=JSON.stringify(state),merged=row?mergeProgress(state,row.progress):JSON.parse(snapshot);
+
    if(!row||!sameProgress(merged,row.progress)){
    let written;
    try{
@@ -69,13 +76,15 @@ async function cloudSync(){
    }
    if(!checkStorage())throw Error("Обнови вкладку");
    if(JSON.stringify(state)!==snapshot)continue;
+   // Preserve the local unfinished exercise without rewriting the remote session.
+   if(state.active&&!state.active.solved){for(const k of ["active","mode","topic","recent","mixTopics","sessionAt"]){if(Object.hasOwn(state,k))merged[k]=state[k];else delete merged[k]}}
    const changed=!sameProgress(state,merged);
    if(changed){
    const previous=state;state=merged;cloudApplying=true;
    try{if(!save()){state=previous;throw Error("Не удалось сохранить локально")}}finally{cloudApplying=false}
    }
    cloudSetStatus("Синхронизировано · "+new Date().toLocaleTimeString());
-   if(changed){if(page!=="game")render();
+   if(changed){if(page!=="game"||!sameProgress(JSON.parse(snapshot).active,state.active))render();
    else document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";}
    return;
   }
@@ -104,7 +113,7 @@ function cloudPanel(){
   const submit=signup=>{if(!email.value.trim()||password.value.length<8){cloudSetStatus("Укажи почту и пароль от 8 символов");return}if(!confirm("Объединить локальный прогресс с этим аккаунтом?"))return;cloudLogin(email.value.trim(),password.value,signup)};
   p.append(button("Войти",()=>submit(false),"wide primary"),button("Создать аккаунт",()=>submit(true),"wide"));
  }
- const status=el("p",cloudStatus);status.id="cloud-status";p.append(status,el("small","Без интернета тренировка продолжается локально. История попыток объединяется; удалённые отметки могут вернуться с другого устройства."));
+ const status=el("p",cloudStatus);status.id="cloud-status";p.append(status,el("small","Без интернета тренировка продолжается локально. История попыток объединяется. Незавершённая локальная задача сохраняется."));
 }
 function cloudInit(){
  try{cloudSession=JSON.parse(localStorage.getItem(CLOUD_SESSION)||"null");if(cloudSession&&localStorage.getItem(CLOUD_OWNER)!==cloudSession.user?.id)cloudSession=null}catch{cloudSession=null}

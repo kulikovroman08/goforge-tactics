@@ -201,9 +201,14 @@ for(const [id,make] of Object.entries(plans)){
  const [question,answers,hint,explanation,code=""]=make(i);
  const key=id+"-gen-"+String(i+1).padStart(2,"0");
  const previous=tasks.find(t=>t.id===key);
- const task={...base,id:key,question,answers,hint,explanation,code};
+ assert.ok(!base.steps, id+": multi-step families need an explicit generator");
+ const task={id:key,templateId:base.templateId,topic:base.topic,skill:base.skill,difficulty:base.difficulty,question,answers,hint,explanation,code};
  assert.equal(new Set(answers).size,4,key);
- if(previous)assert.deepEqual(previous,task,key);else tasks.push(task);
+ if(previous){
+ // Existing variants are curated content; never overwrite them implicitly.
+ for(const field of ["id","templateId","topic","skill","difficulty"])assert.equal(previous[field],task[field],key+": "+field);
+ assert.ok(!previous.steps,key+": unexpected inherited steps");
+ }else tasks.push(task);
  }
 }
 assert.equal(new Set(tasks.map(t=>t.id)).size,tasks.length);

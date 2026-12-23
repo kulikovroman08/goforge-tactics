@@ -64,11 +64,16 @@ function solutionLines(t){
  return lines.map((code,i)=>({code,note:notes[i]}));
 }
 function pointerTrace(t){
- if(!["ptr-copy","ptr-alias","ptr-redirect","ptr-new","final-ptr-nil"].includes(t.templateId))return [];
+ if(!["ptr-copy","ptr-alias","ptr-redirect","ptr-new","final-ptr-nil","ptr-compare","ptr-add","final-ptr-double","final-ptr-swap"].includes(t.templateId))return [];
  const vars={},refs={},frames=[];
  for(const {code,note} of solutionLines(t)){
  let m;
- if(m=code.match(/^(\w+) := (-?\d+)$/))vars[m[1]]=Number(m[2]);
+ if(m=code.match(/^(\w+),(\w+) := (-?\d+),(-?\d+)$/)){vars[m[1]]=Number(m[3]);vars[m[2]]=Number(m[4])}
+ else if(m=code.match(/^(\w+),(\w+) := &(\w+),&(\w+)$/)){refs[m[1]]=m[3];refs[m[2]]=m[4]}
+ else if(m=code.match(/^(\w+),(\w+) = (\w+),(\w+)$/)){const a=refs[m[3]],b=refs[m[4]];refs[m[1]]=a;refs[m[2]]=b}
+ else if(m=code.match(/^\*\*(\w+) \+= (\d+)$/))vars[refs[refs[m[1]]]]+=Number(m[2]);
+ else if(m=code.match(/^\*(\w+) \+= (\d+)$/))vars[refs[m[1]]]+=Number(m[2]);
+ else if(m=code.match(/^(\w+) := (-?\d+)$/))vars[m[1]]=Number(m[2]);
  else if(m=code.match(/^(\w+) := &(\w+)$/))refs[m[1]]=m[2];
  else if(m=code.match(/^(\w+) := \*(\w+)$/))vars[m[1]]=vars[refs[m[2]]];
  else if(m=code.match(/^(\w+) := (\w+)$/)){if(Object.hasOwn(refs,m[2]))refs[m[1]]=refs[m[2]];else return []}
@@ -114,4 +119,171 @@ function guidedSolution(t){
 }
 function solutionStages(t){
  return (t.steps?.length?t.steps:[t]).map(s=>({question:s.question,answer:s.answers[0],hint:s.hint||t.hint||"",explanation:s.explanation||""}));
+}
+
+Object.assign(SOLUTION_LINES,{"ptr-compare":["Создаём x.","Создаём отдельную переменную y.","p хранит адрес x.","q хранит адрес y.","Сравниваем сначала адреса, затем значения по адресам."],"ptr-add":["Создаём число x.","p хранит адрес x; *p обозначает саму переменную x."],"final-ptr-double":["Создаём x.","p хранит адрес x.","q хранит адрес переменной p.","Два разыменования ведут к x; прибавляем к нему число.","Оба выражения читают x."],"final-ptr-swap":["Создаём два числа.","p и q хранят разные адреса.","Сначала вычисляются оба правых значения, затем адреса меняются местами.","p теперь указывает на y; изменяем y.","Печатаем x и y."]});
+SOLUTION_LINES["ptr-local-reassign"]=["Создаём x.","Создаём y.","Объявляем функцию с параметром-указателем p; тело пока не выполняется.","При вызове меняем локальную копию адреса на адрес y.","Прибавляем число к y через p.","Конец тела функции.","Передаём копию адреса x; внутри она перенаправляется на y.","Печатаем неизменённый x и изменённый y."];
+
+// Task-specific teaching frames. Only exact supported code shapes are accepted.
+function sliceTaskFrames(t){
+ const c=(t.code||'').replace(/\s+/g,'');
+ const row=(name,values)=>({name,values:[...values]});
+ const frame=(code,note,...rows)=>({code,note,rows});
+ const ls=t.code.split('\n');
+ let z;
+ if(t.templateId==='array-copy'&&(z=c.match(/^s:=\[2\]int\{(-?\d+),(-?\d+)\}t:=st\[0\]=(-?\d+)fmt.Println\(s\)$/))){
+ const v=[+z[1],+z[2]];return [frame(ls[0],'Массив содержит два int.',row('s',v)),frame(ls[1],'Присваивание массива копирует все элементы.',row('s',v),row('t',v)),frame(ls[2],'Меняется только независимый массив t.',row('s',v),row('t',[+z[3],v[1]])),frame(ls[3],'Исходный массив не изменился.',row('s',v))];}
+ if(['slice-header','slice-append'].includes(t.templateId)&&(z=c.match(/^s:=make\(\[\]int,(\d+),(\d+)\)(t:=|s=)append\(s,(-?\d+)\)fmt.Println\((?:s|len\(s\),len\(t\))\)$/))){
+ const n=+z[1],cap=+z[2],v=Array(n).fill(0),out=[...v,+z[4]],name=z[3]==='t:='?'t':'s';if(cap<=n)return [];return [frame(ls[0],`len(s)=${n}, cap(s)=${cap}.`,row('s',v)),frame(ls[1],`Ёмкости хватает: append использует тот же массив. len(${name})=${n+1}, cap=${cap}.`,...(name==='t'?[row('s',v)]:[]),row(name,out)),frame(ls[2],name==='t'?`Заголовок s не изменился: len(s)=${n}, len(t)=${n+1}.`:'Новый заголовок записан в s.',...(name==='t'?[row('s',v)]:[]),row(name,out))];}
+ if(t.templateId==='slice-append-param'&&(z=c.match(/^a:=make\(\[\]int,1,(\d+)\)a\[0\]=(-?\d+)func\(s\[\]int\)\{s=append\(s,(-?\d+)\)\}\(a\)fmt.Println\(a,len\(a\)\)$/))){
+ const cap=+z[1],v=[+z[2]],out=[...v,+z[3]];if(cap<2)return [];return [frame(ls[0],`len(a)=1, cap(a)=${cap}.`,row('a',[0])),frame(ls[1],'Записываем первый элемент.',row('a',v)),frame(ls[2],'Функция получает копию заголовка. append использует общий массив, но увеличивает только локальную длину s.',row('a',v),row('s внутри функции',out)),frame(ls[3],'После возврата len(a)=1. Второй элемент доступен при расширении a до длины 2.',row('a',v),row('Первые две ячейки массива',out))];}
+ const literal=c.match(/^(a|s):=\[\]int\{(-?\d+(?:,-?\d+)*)\}/);
+ if(!literal)return [];
+ const v=literal[2].split(',').map(Number), lines=t.code.split('\n');
+ const first=frame(lines[0],`Создаём массив: len = cap = ${v.length}.`,row(literal[1],v));
+ let m;
+ switch(t.templateId){
+ case 'slice-grow':
+ if(!(m=c.match(/^s:=\[\]int\{[^}]+\}t:=append\(s,(-?\d+)\)t\[0\]=(-?\d+)fmt.Println\(s\)$/)))return [];
+ {const out=[...v,+m[1]];return [first,frame(lines[1],'len(s)=cap(s): append выделяет другой массив. Точная новая capacity не гарантирована.',row('s',v),row('t',out)),frame(lines[2],'Меняется только новый массив.',row('s',v),row('t',[+m[2],...out.slice(1)])),frame(lines[3],'Исходный s не изменился.',row('s',v))];}
+ case 'slice-cap-limit':
+ if(!(m=c.match(/^a:=\[\]int\{[^}]+\}b:=a\[:1:1\]b=append\(b,(-?\d+)\)b\[0\]=(-?\d+)fmt.Println\(a\)$/)))return [];
+ return [first,frame(lines[1],'b пока разделяет массив с a, но len(b)=cap(b)=1.',row('a',v),row('b',v.slice(0,1))),frame(lines[2],'Ёмкости b не хватает: append выделяет другой массив.',row('a',v),row('b',[v[0],+m[1]])),frame(lines[3],'Теперь изменение b не затрагивает a.',row('a',v),row('b',[+m[2],+m[1]])),frame(lines[4],'Выводим неизменённый a.',row('a',v))];
+ case 'slice-reuse':
+ if(!(m=c.match(/^a:=\[\]int\{[^}]+\}b:=a\[:1\]b=append\(b,(-?\d+)\)fmt.Println\(a,b\)$/))||v.length<2)return [];
+ {const out=[v[0],+m[1],...v.slice(2)];return [first,frame(lines[1],`len(b)=1, cap(b)=${v.length}. Массив общий.`,row('a',v),row('b',v.slice(0,1))),frame(lines[2],'Ёмкости хватает: append перезаписывает индекс 1 общего массива.',row('a',out),row('b',out.slice(0,2))),frame(lines[3],'Оба слайса видят изменение, но имеют разные длины.',row('a',out),row('b',out.slice(0,2)))];}
+ case 'slice-copy-short':
+ if(!(m=c.match(/^a:=\[\]int\{[^}]+\}b:=make\(\[\]int,(\d+)\)n:=copy\(b,a\)fmt.Println\(b,n\)$/)))return [];
+ {const b=Array(+m[1]).fill(0),n=Math.min(b.length,v.length);return [first,frame(lines[1],'make создаёт существующие нулевые элементы, а не пустые ячейки.',row('a',v),row('b',b)),frame(lines[2],`copy перезаписывает ${n} элементов; длина b не меняется.`,row('a',v),row('b',b.map((x,i)=>i<n?v[i]:x))),frame(lines[3],`n = ${n}.`,row('b',b.map((x,i)=>i<n?v[i]:x)))];}
+ case 'go-copy-overlap':
+ if(!/^s:=\[\]int\{[^}]+\}copy\(s\[1:\],s\[:3\]\)fmt.Println\(s\)$/.test(c)||v.length!==4)return [];
+ return [first,frame(lines[1],'Источник — исходные индексы 0–2; получатель — индексы 1–3 того же массива.',row('Общий массив',v),row('Исходные значения',v.slice(0,3))),frame(lines[2],'copy гарантирует корректный результат при перекрытии.',row('s',[v[0],...v.slice(0,3)]))];
+ case 'final-slice-delete':
+ if(!/^s:=\[\]int\{[^}]+\}s=append\(s\[:1\],s\[2:\]\.\.\.\)fmt.Println\(s\)$/.test(c)||v.length!==4)return [];
+ {const result=[v[0],...v.slice(2)];return [first,frame(lines[1],'Оставляем индекс 0 и добавляем элементы с индекса 2. ... раскрывает слайс в отдельные аргументы.',row('s[:1]',v.slice(0,1)),row('s[2:]',v.slice(2))),frame(lines[2],'len(s)=3, cap(s)=4. Последняя ячейка массива осталась за пределами длины.',row('Весь массив',[...result,v[3]]),row('Видимый s',result))];}
+ case 'slice-offset':
+ if(!(m=c.match(/^s:=\[\]int\{[^}]+\}t:=s\[1:\]t\[0\]=(-?\d+)fmt.Println\(s\)$/)))return [];
+ {const result=[v[0],+m[1],...v.slice(2)];return [first,frame(lines[1],`t начинается с индекса 1 массива; len(t)=cap(t)=${v.length-1}.`,row('s',v),row('t',v.slice(1))),frame(lines[2],'t[0] и s[1] — одна ячейка.',row('s',result),row('t',result.slice(1)))];}
+ default:return [];
+ }
+}
+THEORY['slice-copy-short'].rule='copy(dst, src) перезаписывает существующие элементы: min(len(dst), len(src)). Нулевые значения не являются свободными ячейками. Capacity не влияет на количество копируемых элементов.';
+
+// Remaining slice families: explicit states for the supported exercise shapes.
+const previousSliceTaskFrames = sliceTaskFrames;
+sliceTaskFrames = function(t){
+ const existing=previousSliceTaskFrames(t);if(existing.length)return existing;
+ const c=(t.code||'').replace(/\s+/g,''), l=(t.code||'').split('\n');
+ const row=(name,values)=>({name,values:[...values]});
+ const f=(code,note,...rows)=>({code,note,rows});
+ let m;
+ switch(t.templateId){
+ case 'slice-index':
+ if(!(m=c.match(/^nums:=\[\]int\{([\d,-]+)\}$/)))return [];
+ {const a=m[1].split(',').map(Number);return [f(l[0],'Индексы начинаются с нуля.',row('nums',a)),f('len(nums)',`Длина ${a.length}.`,row('Индексы',a.map((_,i)=>i))),f(t.answers[0],`Последний индекс ${a.length-1}, значение ${a.at(-1)}.`,row('nums',a))];}
+ case 'slice-make':
+ if(!(m=c.match(/^s:=make\(\[\]int,(\d+),(\d+)\)fmt.Println\(s,len\(s\),cap\(s\)\)$/)))return [];
+ return [f(l[0],`Длина ${m[1]}, ёмкость ${m[2]}.`,row('s',Array(+m[1]).fill(0))),f(l[1],'Печатаются только элементы в пределах длины.',row('s',Array(+m[1]).fill(0)))];
+ case 'slice-copy-independent':
+ if(!(m=c.match(/^a:=\[\]int\{([\d,-]+)\}b:=make\(\[\]int,len\(a\)\)copy\(b,a\)b\[0\]=(-?\d+)fmt.Println\(a,b\)$/)))return [];
+ {const a=m[1].split(',').map(Number),b=[+m[2],...a.slice(1)];return [f(l[0],'Исходный массив.',row('a',a)),f(l[1],'Независимый массив с нулями.',row('a',a),row('b',a.map(()=>0))),f(l[2],'Копируем значения int.',row('a',a),row('b',a)),f(l[3],'Меняется только b.',row('a',a),row('b',b))];}
+ case 'go-nil-slice-append':
+ if(!(m=c.match(/^vars\[\]intfmt.Print\(s==nil,""\)s=append\(s,(-?\d+)\)fmt.Println\(s==nil,len\(s\)\)$/)))return [];
+ return [f(l[0],'nil: длина и ёмкость 0.',row('s',[])),f(l[1],'s == nil: true.',row('s',[])),f(l[2],'append создаёт массив; длина 1, ёмкость не меньше 1.',row('s',[+m[1]])),f(l[3],'s == nil: false.',row('s',[+m[1]]))];
+ case 'go-clear-slice':
+ if(!(m=c.match(/^s:=\[\]int\{([\d,-]+)\}clear\(s\[1:\]\)fmt.Println\(s,len\(s\)\)$/)))return [];
+ {const a=m[1].split(',').map(Number);return [f(l[0],'Исходные элементы.',row('s',a)),f(l[1],'Обнуляем элементы начиная с индекса 1.',row('s',[a[0],...a.slice(1).map(()=>0)])),f(l[2],`Длина остаётся ${a.length}.`,row('s',[a[0],...a.slice(1).map(()=>0)]))];}
+ case 'slice-nil-empty':
+ if(!(m=c.match(/^vara\[\]intb:=make\(\[\]int,0,(\d+)\)fmt.Println\(a==nil,b==nil,len\(b\),cap\(b\)\)$/)))return [];
+ return [f(l[0],'a — nil, len=0, cap=0.',row('a',[])),f(l[1],`b не nil, len=0, cap=${m[1]}.`,row('a',[]),row('b',[])),f(l[2],`Результат true false 0 ${m[1]}.`,row('b',[]))];
+ case 'final-slice-reslice':
+ if(!(m=c.match(/^s:=make\(\[\]int,0,(\d+)\)s=append\(s,(-?\d+),(-?\d+)\)t:=s\[:1\]u:=t\[:2\]fmt.Println\(len\(t\),u\[1\]\)$/)))return [];
+ {const a=[+m[2],+m[3]];return [f(l[0],`len=0, cap=${m[1]}.`,row('s',[])),f(l[1],'Добавляем два элемента.',row('s',a)),f(l[2],`len(t)=1, cap(t)=${m[1]}.`,row('t',a.slice(0,1))),f(l[3],'Расширяем в пределах capacity, массив общий.',row('t',a.slice(0,1)),row('u',a)),f(l[4],`len(t)=1, u[1]=${a[1]}.`,row('u',a))];}
+ case 'final-array-pointer':
+ if(!(m=c.match(/^a:=\[2\]int\{([\d,-]+)\}p:=&ap\[1\]=(-?\d+)fmt.Println\(a\)$/)))return [];
+ {const a=m[1].split(',').map(Number);return [f(l[0],'Массив a.',row('a',a)),f(l[1],'p хранит адрес массива a.',row('a',a)),f(l[2],'p[1] означает (*p)[1].',row('a',[a[0],+m[2]])),f(l[3],'Печатаем изменённый массив.',row('a',[a[0],+m[2]]))];}
+ case 'combo-filter':
+ if(!(m=c.match(/^ids:=\[\]int\{([\d,-]+)\}\/\/.*$/))||t.steps?.length!==3)return [];
+ {const a=m[1].split(',').map(Number),b=[];const frames=[f(t.steps[0].answers[0],'Новый пустой слайс.',row('ids',a),row('result',b))];for(const id of a){if(id>0)b.push(id);frames.push(f(t.steps[2].answers[0],`id=${id}: ${id>0?'добавляем':'пропускаем'}.`,row('ids',a),row('result',b)));}return frames;}
+ case 'combo-slice-clone':
+ if(!(m=c.match(/^src:=\[\]int\{([\d,-]+)\}$/))||t.steps?.length!==3)return [];
+ {const a=m[1].split(',').map(Number),n=t.steps[2].answers[0].match(/^dst\[0\] = (-?\d+)$/);if(!n)return [];return [f(t.steps[0].answers[0],'Независимый массив.',row('src',a),row('dst',a.map(()=>0))),f(t.steps[1].answers[0],'Копируем int.',row('src',a),row('dst',a)),f(t.steps[2].answers[0],'Меняется только копия.',row('src',a),row('dst',[+n[1],...a.slice(1)]))];}
+ default:return [];
+ }
+};
+const previousPointerTrace=pointerTrace;
+pointerTrace=function(t){
+ const c=(t.code||'').replace(/\s+/g,'');let m;
+ const f=(code,note,vars,refs)=>({code,note,vars,refs});
+ if(t.templateId==='ptr-local-reassign'&&(m=c.match(/^x:=(-?\d+)y:=(-?\d+)f:=func\(p\*int\)\{p=&y\*p\+=(\d+)\}f\(&x\)fmt.Println\(x,y\)$/))){const x=+m[1],y=+m[2];return [f('x, y','Две переменные.',{x,y},{}),f('f(&x)','При вызове p получает копию адреса x.',{x,y},{p:'x'}),f('p = &y','Локальный p перенаправлен.',{x,y},{p:'y'}),f('*p += '+m[3],'Меняется y.',{x,y:y+ +m[3]},{p:'y'}),f('fmt.Println(x, y)','Локальный p больше не существует.',{x,y:y+ +m[3]}, {})];}
+ if(t.templateId==='combo-copy-mutate'&&(m=c.match(/^value:=(-?\d+)p:=&value$/))&&t.steps?.length===2){const value=+m[1],n=t.steps[1].answers[0].match(/^\*p \+= (\d+)$/);if(!n)return [];return [f(t.code,'p хранит адрес value.',{value},{p:'value'}),f(t.steps[0].answers[0],'old — копия числа.',{value,old:value},{p:'value'}),f(t.steps[1].answers[0],'Меняется value, не old.',{value:value+ +n[1],old:value},{p:'value'})];}
+ return previousPointerTrace(t);
+};
+// Array pointer belongs to the pointer topic but uses array-state frames.
+
+// Task-specific state snapshots for map and struct examples.
+function mapStructFrames(t){
+ const l=t.code.trim().split('\n'),c=t.code.replace(/\s+/g,'');let m;const f=(code,note,state)=>({code,note,state});const n=s=>Number(s);const nums=()=>c.match(/-?\d+/g)?.map(n)||[];
+ switch(t.templateId){
+ case 'map-count': {const [x]=nums();return [f(l[0],'Создаём счётчик go.',{m:{go:x}}),f(l[1],'Увеличиваем существующий счётчик.',{m:{go:x+1}}),f(l[2],'Отсутствующий ключ читается как 0; ++ записывает 1.',{m:{go:x+1,sql:1}})];}
+ case 'map-ok': {const [key,val,lookup]=nums();return [f(l[0],'Ключ существует даже при значении 0.',{m:{[key]:val}}),f(l[1],'ok отличает отсутствие ключа от нулевого значения.',{v:key===lookup?val:0,ok:key===lookup})];}
+ case 'map-delete': {const [k,v,k2,v2]=nums();return [f(l[0],'Две записи.',{m:{[k]:v,[k2]:v2}}),f(l[1],'Удаляем ключ, не просто обнуляем значение.',{m:{[k2]:v2}}),f(l[2],'Ключ отсутствует.',{v:0,ok:false,len:1})];}
+ case 'map-alias': {const [x,y]=nums();return [f(l[0],'Создаём map M.',{a:'M',M:{x}}),f(l[1],'Копируем значение map, данные общие.',{a:'M',b:'M',M:{x}}),f(l[2],'Запись через b видна через a.',{a:'M',b:'M',M:{x:y}})];}
+ case 'map-nil-read':return [f(l[0],'nil map: нет выделенной таблицы.',{m:null}),f(l[1],'Чтение безопасно; запись вызвала бы panic.',{v:0,ok:false,len:0})];
+ case 'go-clear-map': {const [k,v,k2,v2]=nums();return [f(l[0],'Создаём map M.',{m:'M',M:{[k]:v,[k2]:v2}}),f(l[1],'q использует ту же map.',{m:'M',q:'M',M:{[k]:v,[k2]:v2}}),f(l[2],'clear удаляет все записи; map не становится nil.',{m:'M',q:'M',M:{}})];}
+ case 'map-struct-value-copy':case 'map-pointer-field': {const [,x,,y]=nums();const ptr=t.templateId==='map-pointer-field';return [f(l[1],ptr?'В map хранится адрес объекта.':'В map хранится значение структуры.',{m:ptr?{1:'S'}:{1:{N:x}},...(ptr?{S:{N:x}}:{})}),f(l[2],ptr?'Копируем адрес.':'Копируем структуру.',ptr?{s:'S',S:{N:x}}:{m:{1:{N:x}},s:{N:x}}),f(l[3],ptr?'Меняем общий объект.':'Меняем копию; для обновления map нужна запись m[1] = s.',ptr?{m:{1:'S'},s:'S',S:{N:y}}:{m:{1:{N:x}},s:{N:y}})];}
+ case 'final-map-set': {const [a,b,,k]=nums();return [f(l[0],'struct{} — тип, struct{}{} — значение этого типа.',{m:[]}),f(l[1],'Добавляем ключ.',{m:[a]}),f(l[2],'Добавляем второй ключ.',{m:[a,b]}),f(l[3],'Повторный ключ не увеличивает len.',{m:[a,b]}),f(l[4],'_ отбрасывает значение; ok проверяет наличие.',{len:new Set([a,b]).size,ok:[a,b].includes(k)})];}
+ case 'struct-copy-slice': {const [x,y,,z]=nums();return [f(l[1],'Поле IDs использует массив A.',{a:{IDs:'A'},A:[x,y]}),f(l[2],'Копируем структуру и заголовок слайса, не массив.',{a:{IDs:'A'},b:{IDs:'A'},A:[x,y]}),f(l[3],'Меняем общий массив.',{a:{IDs:'A'},b:{IDs:'A'},A:[z,y]})];}
+ case 'go-struct-array-copy': {const [, ,x,y,,z]=nums();return [f(l[1],'Массив является частью значения структуры.',{x:{A:[x,y]}}),f(l[2],'Копируем массив целиком.',{x:{A:[x,y]},y:{A:[x,y]}}),f(l[3],'Меняется только копия.',{x:{A:[x,y]},y:{A:[z,y]}})];}
+ case 'go-struct-pointer-copy': {const [x,y]=nums();return [f(l[1],'Создаём число.',{x}),f(l[2],'P хранит адрес x.',{x,u:{P:'&x'}}),f(l[3],'Копируем адрес.',{x,u:{P:'&x'},v:{P:'&x'}}),f(l[4],'Разыменование меняет x.',{x:y,u:{P:'&x'},v:{P:'&x'}})];}
+ case 'final-struct-embed': {const [x,y]=nums();return [f(l[2],'Два независимых поля N.',{x:{Base:{N:x},N:y}}),f(l[3],'Собственное поле затеняет продвинутое поле Base.N.',{'x.N':y,'x.Base.N':x})];}
+ case 'go-method-value':case 'go-method-pointer': {const ptr=t.templateId==='go-method-pointer';const strings=[...t.code.matchAll(/"([^"]*)"/g)].map(m=>m[1]);const [x,y]=strings.length?[strings[1],strings[0]]:nums();const key=strings.length?'Name':'N';return [f(l[3],'Исходная структура.',{u:{[key]:x}}),f(l[4],ptr?'Адресуемая переменная: Go автоматически берёт &u.':'Receiver получает копию структуры.',ptr?{u:{[key]:x},receiver:'&u'}:{u:{[key]:x},receiver:{[key]:x}}),f(l[1],ptr?'Метод меняет исходную структуру.':'Метод меняет только локальную копию.',ptr?{u:{[key]:y}}:{u:{[key]:x},receiver:{[key]:y}}),f(l[5],'После возврата из метода.',{u:{[key]:ptr?y:x}})];}
+ case 'combo-frequency': {const words=[...t.code.matchAll(/"([^"]*)"/g)].map(m=>m[1]);const counts={};const frames=[f(t.steps[0].answers[0],'make создаёт готовую к записи map.',{counts:{}})];for(const word of words){counts[word]=(counts[word]||0)+1;frames.push(f(t.steps[2].answers[0],`word = ${word}: увеличиваем счётчик этого ключа.`,{word,counts:{...counts}}));}return frames;}
+ default:return [];
+ }
+}
+
+// State models for the fixed loop/function exercise families.
+function loopFunctionFrames(t){
+ const c=t.code, nums=(c.match(/-?\d+/g)||[]).map(Number), arr=()=>{const m=c.match(/\[\]int\{([^}]+)\}/);return m?m[1].split(',').map(Number):[]};
+ const frames=[];const f=(code,note,state)=>frames.push({code,note,state:JSON.parse(JSON.stringify(state))});let x,y,d,sum=0,a,i,j;
+ switch(t.templateId){
+ case 'loop-bound':a=arr();f('i := 0','Индекс начинается с нуля.',{i:0,len:a.length});f('i < len(nums)','Последний допустимый индекс len-1; при i == len цикл прекращается.',{last:a.length-1});break;
+ case 'loop-sum':case 'range-index':case 'combo-sum':case 'go-variadic':a=arr();f('sum := 0','Начальный аккумулятор.',{sum});for(i=0;i<a.length;i++){const v=t.templateId==='range-index'?i:a[i];sum+=v;f('sum += '+(t.templateId==='range-index'?'i':'v'),'Добавляем '+v,{i,v,sum});}break;
+ case 'range-value-copy':a=arr();d=nums.at(-1);f('range s','v получает копию элемента.',{s:a});for(i=0;i<a.length;i++)f('v += '+d,'Меняется локальная переменная, не s[i].',{i,v:a[i]+d,s:a});break;
+ case 'loop-break':case 'loop-continue':{const br=t.templateId==='loop-break';const [,start,end,stop]=nums;f('sum := 0','Начало цикла.',{sum});for(i=start;br?i<end:i<=end;i++){if(i===stop){f(br?'break':'continue',br?'Выходим из цикла.':'Пропускаем тело, затем выполняем i++.',{i,sum});if(br)break;continue;}sum+=i;f('sum += i','Добавляем текущий индекс.',{i,sum});}break;}
+ case 'final-loop-label':case 'final-loop-break-label':{const br=t.templateId==='final-loop-break-label';const [,,end,,inner,stop]=nums;f('s := 0','Начинаем внешний цикл.',{s:0});outer:for(i=0;i<end;i++){for(j=0;j<inner;j++){if((br?i:j)===stop){f(br?'break outer':'continue outer',br?'Завершаем оба цикла.':'Следующая итерация внешнего цикла; j создаётся заново.',{i,j,s:sum});if(br)break outer;continue outer;}sum++;f('s++','Увеличиваем счётчик.',{i,j,s:sum});}}break;}
+ case 'fn-return':case 'fn-mutate':[d,x]=nums;f('x := '+x,'Переменная вызывающей функции.',{x});if(t.templateId==='fn-return'){f('add(x)','Аргумент копируется; возвращаемое число не присваивается.',{x,returned:x+d});}else for(i=0;i<2;i++){x+=d;f('add(&x)','Копия адреса позволяет изменить исходное число.',{x});}break;
+ case 'closure-state':[x,d]=nums;f('f := func() int','Замыкание использует переменную x.',{x});for(i=0;i<2;i++){x+=d;f('f()','Каждый вызов меняет ту же переменную.',{x});}break;
+ case 'go-shadow-if':case 'go-assign-if':[x,y]=nums;f('x := '+x,'Внешняя переменная.',{x});f(t.templateId==='go-shadow-if'?'x := '+y:'x = '+y,t.templateId==='go-shadow-if'?'Новая переменная во внутренней области.':'Присваивание внешней переменной.',t.templateId==='go-shadow-if'?{outer:x,inner:y}:{x:y});f('fmt.Println(x)','После выхода из блока.',{x:t.templateId==='go-shadow-if'?x:y});break;
+ case 'go-multiple-assign':[x,y]=nums;f('x,y := ...','Исходные значения.',{x,y});f('y, x+y','Сначала вычисляются правые части.',{x,y,rhs:[y,x+y]});f('x,y = y,x+y','Затем присваиваются результаты.',{x:y,y:x+y});break;
+ case 'go-variadic-alias':a=arr();d=nums[1];f('f(a...)','Передаём элементы слайса без создания независимой копии.',{a});a[0]=d;f('xs[0] = '+d,'Запись видна в исходном массиве.',{a});break;
+ case 'fn-closure-independent':[x,y]=nums;f('makeCounter','Два вызова создают независимые захваченные переменные.',{a:x,b:y});for(const k of ['a','b','a']){if(k==='a')x++;else y++;f(k+'()','Изменяется только состояние этого замыкания.',{a:x,b:y,returned:k==='a'?x:y});}break;
+ case 'fn-range-capture-modern':case 'fn-range-capture-assignment':a=arr();{const modern=t.templateId==='fn-range-capture-modern';for(i=0;i<a.length;i++)f('range',''+(modern?'Новая переменная каждой итерации (Go 1.22+).':'Присваивание одной заранее объявленной переменной.'),{v:a[i],captured:modern?a.slice(0,i+1):Array(i+1).fill(a[i])});}break;
+ }
+ return frames;
+}
+function algorithmFrames(t){
+ const arrays=[...(t.code||'').matchAll(/\[\]int\{([^}]+)\}/g)].map(m=>m[1].split(',').map(Number));
+ const frames=[],f=(code,note,state)=>frames.push({code,note,state:JSON.parse(JSON.stringify(state))});const s=arrays[0];
+ switch(t.templateId){
+ case 'algo-binary-found':case 'algo-binary-missing':case 'combo-binary-search':case 'algo-lower-bound':{
+ const lower=t.templateId==='algo-lower-bound';
+ const target=Number((t.code.match(lower?/s\[m\]\s*<\s*(-?\d+)/:/target\s*:=\s*(-?\d+)/)||[])[1]);
+ let l=0,r=s.length-(lower?0:1),ans=-1;
+ const state=(extra={})=>({s,target,l,r,ans,...extra});
+ f(lower?'l,r := 0,len(s)':'l,r := 0,len(s)-1',lower?'Полуоткрытый диапазон [l,r); r не входит.':'Закрытый диапазон [l,r]; обе границы входят.',state());
+ while(lower?l<r:l<=r){const m=l+Math.floor((r-l)/2);f('mid = l+(r-l)/2',`Проверяем индекс ${m}, значение ${s[m]}.`,state({m}));
+ if(!lower&&s[m]===target){ans=m;f('ans = mid; break','Цель найдена, прекращаем поиск.',state({m}));break;}
+ if(s[m]<target){l=m+1;f('l = mid+1','Середина и всё левее слишком малы.',state());}else{r=lower?m:m-1;f(lower?'r = mid':'r = mid-1',lower?'Середина подходит, но ищем первое подходящее значение.':'Середина и всё правее слишком велики.',state());}}
+ if(lower)ans=l;f(lower?'return l':'ans',lower?'Первая позиция с элементом >= target; len означает отсутствие такого элемента.':ans===-1?'Диапазон пуст, цель отсутствует.':'Индекс найден.',state());break;}
+ case 'algo-two-sum-map':{const target=Number(t.code.match(/target\s*:=\s*(-?\d+)/)[1]),seen={};f('seen := map[int]int{}','Храним значение -> индекс ранее просмотренного элемента.',{s,target,seen});for(let i=0;i<s.length;i++){const v=s[i],need=target-v;f('seen[target-v]',`Ищем дополнение ${need} для ${v}.`,{s,target,seen,i,v,need});if(Object.hasOwn(seen,need)){f('fmt.Println(j,i)','Дополнение найдено раньше текущего элемента; индексы различны.',{s,target,seen,i,j:seen[need]});break;}seen[v]=i;f('seen[v] = i','Запоминаем текущий элемент только после проверки.',{s,target,seen,i});}break;}
+ case 'algo-prefix-sum':case 'algo-prefix-count':{const count=t.templateId==='algo-prefix-count',target=count?Number(t.code.match(/v==(-?\d+)/)[1]):null,p=Array(s.length+1).fill(0);f('p := make([]int,len(s)+1)','p[0] — пустой префикс; p[k] описывает первые k элементов.',{s,p});for(let i=0;i<s.length;i++){p[i+1]=p[i]+(count?Number(s[i]===target):s[i]);f(count?'p[i+1] = p[i] + indicator':'p[i+1] = p[i]+v',count?`Добавляем ${Number(s[i]===target)} к счётчику числа ${target}.`:`Добавляем ${s[i]} к предыдущей сумме.`,{s,p,i});}const [,hi,lo]=t.code.match(/p\[(\d+)\]-p\[(\d+)\]/).map(Number);f(`p[${hi}]-p[${lo}]`,`Вычитаем префикс до начала диапазона [${lo},${hi}).`,{s,p,result:p[hi]-p[lo]});break;}
+ case 'algo-window-max':{let sum=s[0]+s[1],best=sum;f('sum := s[0]+s[1]; best := sum','Начальное окно длины 2.',{s,l:0,r:1,sum,best});for(let i=2;i<s.length;i++){sum+=s[i]-s[i-2];f('sum += s[i]-s[i-2]',`Убираем ${s[i-2]}, добавляем ${s[i]}.`,{s,l:i-1,r:i,sum,best});best=Math.max(best,sum);f('if sum > best { best=sum }','Сохраняем максимальную сумму всех просмотренных окон.',{s,l:i-1,r:i,sum,best});}break;}
+ case 'algo-reverse-loop':case 'combo-reverse':case 'swap':{let l=0,r=s.length-1;f('left,right := 0,len(s)-1','Начинаем с крайних элементов.',{s,l,r});while(l<r){[s[l],s[r]]=[s[r],s[l]];f('s[l],s[r] = s[r],s[l]','Обе правые части вычисляются до записи.',{s,l,r});if(t.templateId==='swap')break;l++;r--;f('left++; right--','Крайние элементы уже на месте; сужаем диапазон.',{s,l,r});}break;}
+ case 'two-pointers':{let l=Number(t.code.match(/left := (\d+)/)[1]),r=Number(t.code.match(/right := (\d+)/)[1]);f('left,right','Начальные индексы.',{l,r});l++;r--;f('left++; right--','Оба индекса движутся к центру.',{l,r});break;}
+ case 'algo-insertion-step':{const key=s[2];let j=1;f('key := s[2]; j := 1','Сохраняем ключ отдельно.',{s,key,j});while(j>=0&&s[j]>key){s[j+1]=s[j];f('s[j+1] = s[j]','Сдвиг вправо; временный дубль нормален, key сохранён.',{s,key,j});j--;f('j--','Переходим к предыдущему элементу.',{s,key,j});}f('j >= 0 && s[j] > key',j<0?'Правая часть не вычисляется: j отрицателен.':'Сдвиги завершены.',{s,key,j});s[j+1]=key;f('s[j+1] = key','Вставляем сохранённый ключ.',{s,key,j});break;}
+ case 'algo-bubble-pass':{f('i := 0','Один проход, не полная сортировка.',{s});for(let i=0;i<s.length-1;i++){const swap=s[i]>s[i+1];f('s[i] > s[i+1]',`${s[i]} > ${s[i+1]}: ${swap}.`,{s,i});if(swap)[s[i],s[i+1]]=[s[i+1],s[i]];f(swap?'Обмен соседей':'Без обмена','Больший элемент остаётся справа.',{s,i});}break;}
+ case 'algo-merge':{const a=s,b=arrays[1],r=[];let i=0,j=0;f('i,j := 0,0','Индексы первых необработанных элементов.',{a,b,r,i,j});while(i<a.length&&j<b.length){const takeA=a[i]<b[j];f('a[i] < b[j]',`${a[i]} < ${b[j]}: ${takeA}.`,{a,b,r,i,j});if(takeA)r.push(a[i++]);else r.push(b[j++]);f(takeA?'r=append(r,a[i]); i++':'r=append(r,b[j]); j++','Продвигаем только выбранный индекс.',{a,b,r,i,j});}f('i<len(a) && j<len(b)','Один массив исчерпан. Индекс len нельзя разыменовать.',{a,b,r,i,j});r.push(...a.slice(i));f('r=append(r,a[i:]...)','Добавляем остаток a; срез от len допустим.',{a,b,r,i,j});r.push(...b.slice(j));f('r=append(r,b[j:]...)','Добавляем остаток b. Три точки раскрывают элементы.',{a,b,r,i,j});break;}
+ }return frames;
 }

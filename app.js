@@ -4,7 +4,7 @@ const view=document.getElementById("view"), notice=document.getElementById("noti
 const fresh=()=>({version:1,attempts:[],active:null,recent:[],reports:[],mode:"mix",topic:null});
 let state=fresh(), page="home", lastSaved=null, storageConflict=false;
 function validReports(r){return r===undefined||Array.isArray(r)&&r.every(x=>x&&typeof x.id==="string"&&Number.isInteger(x.step)&&x.step>=0&&["unclear","bug","explanation","other"].includes(x.reason)&&typeof x.note==="string"&&Number.isFinite(x.at)&&x.task&&typeof x.task.question==="string"&&Array.isArray(x.task.answers))}
-function valid(s){return s&&(s.mixTopics===undefined||Array.isArray(s.mixTopics)&&s.mixTopics.every(x=>typeof x==="string"))&&validReports(s.reports)&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
+function valid(s){return s&&(s.sessionAt===undefined||Number.isFinite(s.sessionAt))&&(s.reportDeletes===undefined||Array.isArray(s.reportDeletes)&&s.reportDeletes.every(r=>r&&typeof r.id==="string"&&Number.isInteger(r.step)&&r.step>=0&&Number.isFinite(r.at)))&&(s.mixTopics===undefined||Array.isArray(s.mixTopics)&&s.mixTopics.every(x=>typeof x==="string"))&&validReports(s.reports)&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
 try{const raw=localStorage.getItem(KEY);lastSaved=raw;if(raw){const parsed=JSON.parse(raw);if(valid(parsed))state={...parsed,reports:parsed.reports||[]};else notice.textContent="Сохранение не распознано. Импортируйте резервную копию."}}catch(e){notice.textContent="Хранилище недоступно: сделайте резервную копию."}
 function checkStorage(){
  if(storageConflict)return false;
@@ -19,6 +19,7 @@ function checkStorage(){
 }
 function save(){try{
  if(!checkStorage())return false;
+ if(!cloudApplying)state.sessionAt=Math.max(Date.now(),(state.sessionAt||0)+1);
  const raw=JSON.stringify(state);localStorage.setItem(KEY,raw);lastSaved=raw;if(typeof cloudSchedule==='function')cloudSchedule();return true;
 }catch(e){notice.textContent="Не удалось сохранить прогресс на телефоне. Экспортируйте копию.";return false}}
 if(typeof window.addEventListener==="function")window.addEventListener("storage",e=>{if(e.key===KEY||e.key===null)checkStorage()});
@@ -92,7 +93,7 @@ function reportTask(reason,note=""){
  if(!checkStorage()||!state.active||!Object.hasOwn(reasons,reason))return false;
  const a=state.active,t=byId.get(a.id),i=a.step||0,s=steps(t)[i];
  const previous=state.reports||[];
- const report={id:t.id,templateId:t.templateId,topic:t.topic,step:i,reason,note:String(note).trim().slice(0,2000),at:Date.now(),task:{question:s.question,goal:t.question,code:t.code||"",answers:[...s.answers],hint:s.hint,explanation:t.explanation,moves:[...(a.moves||[])],wrongAnswers:a.bad.map(k=>s.answers[k])}};
+ const report={id:t.id,templateId:t.templateId,topic:t.topic,step:i,reason,note:String(note).trim().slice(0,2000),at:Math.max(Date.now(),...(state.reportDeletes||[]).filter(r=>r.id===t.id&&r.step===i).map(r=>r.at+1)),task:{question:s.question,goal:t.question,code:t.code||"",answers:[...s.answers],hint:s.hint,explanation:t.explanation,moves:[...(a.moves||[])],wrongAnswers:a.bad.map(k=>s.answers[k])}};
  state.reports=[...previous.filter(r=>r.id!==t.id||r.step!==i),report];
  if(!save()){state.reports=previous;return false}
  return true;
@@ -107,8 +108,11 @@ function reportForm(){
 }
 function removeReport(id,step){
  if(!checkStorage())return;
- const previous=state.reports||[];state.reports=previous.filter(r=>r.id!==id||r.step!==step);
- if(!save())state.reports=previous;render();
+ const previous=state.reports||[],oldDeletes=state.reportDeletes;
+ const at=Math.max(Date.now(),...previous.filter(r=>r.id===id&&r.step===step).map(r=>r.at+1));
+ state.reports=previous.filter(r=>r.id!==id||r.step!==step);
+ state.reportDeletes=[...(oldDeletes||[]).filter(r=>r.id!==id||r.step!==step),{id,step,at}];
+ if(!save()){state.reports=previous;state.reportDeletes=oldDeletes}render();
 }
 function reportExport(){
  const reports=state.reports||[];
@@ -138,6 +142,10 @@ function solutionPanel(t,current,a){
  p.append(el("h2","Почему такой ответ?"),el("strong","Правильный ответ: "+current.answers[0],"ok"));
  if(t.steps&&a.moves?.length)p.append(el("h3","Все правильные ходы"),el("pre",a.moves.join("\n")));
  if(m)p.append(el("h3","Мини-теория"),el("p",m.rule));
+ const sliceFrames=sliceTaskFrames(t);
+ if(sliceFrames.length){p.append(el("h3","Состояние массива в этой задаче"));for(const f of sliceFrames){p.append(el("pre",f.code),el("p",f.note));for(const r of f.rows)p.append(el("pre",r.name+": ["+r.values.join(", ")+"]"));}}
+ const objectFrames=[...mapStructFrames(t),...loopFunctionFrames(t),...algorithmFrames(t)];
+ if(objectFrames.length){p.append(el("h3","Состояние данных по шагам"));for(const f of objectFrames)p.append(el("pre",f.code),el("p",f.note),el("pre",JSON.stringify(f.state,null,2)));}
  const trace=pointerTrace(t),guided=guidedSolution(t),lines=guided.lines;
  if(trace.length||lines.length){
  p.append(el("h3",guided.specific?"Разбор по строкам":"Как читать код"));if(!guided.specific)p.append(el("small","Базовый разбор конструкций, не трассировка выполнения. Индивидуальное объяснение можно запросить через «Баг / непонятно»."));
