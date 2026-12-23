@@ -43,3 +43,16 @@ assert.ok(ds.dependencyErrors>0);
 assert.equal(ds.stats.d.failed,true);
 assert.equal(ds.stats.d.queueDelay,null);
 console.log("OK: estimated delays, timeout exposure and unavailable dependencies");
+
+const recoveryGraph={nodes:[{id:"client",type:"client"},{id:"a",type:"api",resources:{cap:100}},{id:"d",type:"db",resources:{cap:1,limit:20}},{id:"k",type:"queue",resources:{cap:10,limit:3}}],edges:[["client","a"],["a","d"],["a","k"]]};
+const rs=F.create();
+for(let i=0;i<20;i++)F.tick(recoveryGraph,{...p,cascade:true},rs);
+assert.ok(rs.failed.d);assert.ok(rs.requestLost>0);assert.ok(rs.eventLost>0);
+assert.ok(Math.abs(rs.lost-rs.requestLost-rs.eventLost)<1e-7);
+const offered=rs.offered;
+recoveryGraph.nodes[2].resources.cap=100;
+F.recover(rs,"d");F.recover(rs,"a");F.recover(rs,"k");
+for(let i=0;i<10;i++)F.tick(recoveryGraph,{...p,cascade:true},rs,"drain");
+assert.equal(rs.offered,offered);assert.ok(rs.stats.d.backlog<1e-8);assert.ok(!rs.failed.d);
+F.disconnect(rs,"d");assert.equal(rs.incidents.at(-1).kind,"failure");
+console.log("OK: separate loss counters, recovery and drain mode");
