@@ -25,3 +25,6 @@ jobs:
       - run: node --check design-studio.js
       - run: node test-design.mjs
       - run: node test-flow.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: node test-flow-browser.mjs
