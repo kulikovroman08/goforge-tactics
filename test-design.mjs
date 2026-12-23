@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import "./design-model.js";
+const M=globalThis.GoForgeModel,c=M.cases[0],p={...c,apiCapacity:500,dbCapacity:1000};
+assert.equal(M.cases.length,6);
+assert.equal(M.calc(p).pr,1000000*40/86400*3);
+const g=M.initial();assert.equal(M.inspect(g,p,c).validApi.length,0);
+g.nodes.push({id:"api1",type:"api"},{id:"db1",type:"db"},{id:"cache1",type:"cache"});
+g.edges.push(["client","api1"],["api1","db1"],["api1","cache1"]);
+assert.deepEqual(M.path(g,"client","db1"),["client","api1","db1"]);
+assert.equal(M.inspect(g,p,c).cache,true);
+assert.ok(Math.abs(M.inspect(g,p,c).effective-M.calc(p).pr*.2)<.000001);
+g.nodes[2].down=true;assert.equal(M.inspect(g,p,c).validApi.length,0);
+assert.deepEqual(M.path(g,"client","db1"),[]);
+g.nodes[2].down=false;g.nodes[3].down=true;assert.equal(M.inspect(g,p,c).cache,false);
+console.log("OK: design calculations, paths, failures, cache");
