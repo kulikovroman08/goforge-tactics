@@ -1,0 +1,18 @@
+(function(root){
+const descriptions={
+chat:["Сохраняем историю в PostgreSQL; онлайн-доставка пока через опрос API.","Кешируем историю, распределяем API, передаём события через Kafka и worker в WebSocket.","Outbox уменьшает риск потери события после commit; реплика обслуживает подходящие чтения. Не гарантирует HA сама по себе."],
+shop:["Каталог и заказы в PostgreSQL; остаток меняем атомарно, оплата через внешний API.","Кешируем каталог, распределяем API, фоновые события передаём в очередь.","Outbox и идемпотентность заказов/платежей; реплика только для допустимо устаревших чтений."],
+calendar:["События, участники и приглашения в PostgreSQL. Учитываем зоны и повторения.","Кешируем подходящие чтения, отправляем уведомления через worker.","Outbox для уведомлений; реплика для некритичных чтений, повторная доставка безопасна при дедупликации."],
+links:["Уникальный короткий код в PostgreSQL; Go возвращает redirect.","Redis для популярных кодов, балансировка API, события аналитики отдельно.","Реплика для чтений, Outbox для событий создания; кеш инвалидируем при изменении ссылки."],
+files:["SQL хранит метаданные и права; бинарные данные в Object Storage.","Распределяем API, CDN для разрешённой выдачи, очередь для обработки файлов.","Outbox для заданий, реплика метаданных и резервирование объектов вне модели."],
+booking:["Бронь через условное изменение в PostgreSQL; внешний платёж с ключом идемпотентности.","Распределяем API, кеш только для предварительного списка, worker для событий.","Outbox и повторяемые обработчики; подтверждение места всегда через primary, не через кеш или реплику."]};
+const experiments={chat:"Останови worker и сравни историю с доставкой уведомлений.",shop:"Перегрузи БД; сравни работу каталога с кешем и без него.",calendar:"Отключи worker, затем восстанови и разгрузи очередь.",links:"Сравни нагрузку БД при изменении cache hit.",files:"Проследи путь метаданных и отдельно путь бинарных данных; симуляция пока считает SQL-операции.",booking:"Проверь, почему кеш не может подтверждать наличие места."};
+function build(id,level){if(!descriptions[id]||!["base","scale","reliable"].includes(level))throw Error("Unknown reference");const nodes=[],edges=[];const add=(id,type,x,y)=>{nodes.push({id,type,x,y,down:false});return id};const e=(a,b)=>edges.push([a,b]);add("client","client",134,8);const advanced=level!=="base",reliable=level==="reliable";let apis;
+if(advanced){add("lb1","lb",134,60);e("client","lb1");apis=[add("api1","api",65,116),add("api2","api",205,116)];apis.forEach(a=>e("lb1",a));}else{apis=[add("api1","api",134,90)];e("client","api1")}
+add("db1","db",134,185);apis.forEach(a=>e(a,"db1"));
+if(id==="shop"||id==="booking"){add("payment1","payment",252,240);apis.forEach(a=>e(a,"payment1"))}
+if(id==="files"){add("object1","object",252,185);apis.forEach(a=>e(a,"object1"));if(advanced){add("cdn1","cdn",252,300);e("object1","cdn1")}}
+if(advanced){if(id!=="files"){add("cache1","cache",10,185);apis.forEach(a=>e(a,"cache1"))}add("queue1","queue",134,300);add("worker1","worker",134,355);e("queue1","worker1");if(reliable){add("outbox1","outbox",134,240);e("db1","outbox1");e("outbox1","queue1");if(id!=="booking"){add("replica1","replica",10,240);e("db1","replica1");apis.forEach(a=>e(a,"replica1"))}}else apis.forEach(a=>e(a,"queue1"));if(id==="chat"){add("ws1","ws",252,355);e("worker1","ws1")}}
+return {graph:{nodes,edges},description:descriptions[id][["base","scale","reliable"].indexOf(level)]+" Учебный пример, не гарантия производительности. Платежи, CDN, объектное хранилище и бизнес-инварианты показаны концептуально: текущий RUN моделирует главным образом SQL и события.",experiment:experiments[id]}}
+root.GoForgeReferences={build};
+})(typeof window!=="undefined"?window:globalThis);
