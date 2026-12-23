@@ -31,3 +31,15 @@ for (const enabled of [false,true]) {
   assert.ok(!state.failed.d&&!state.failed.k);
 }
 console.log("OK: finite queues and Kafka backlog with cascade on/off");
+
+const delaysGraph={nodes:[{id:"client",type:"client"},{id:"a",type:"api",resources:{cap:100,timeout:2}},{id:"d",type:"db",resources:{cap:1,limit:100}}],edges:[["client","a"],["a","d"]]};
+const ds=F.create();
+for(let i=0;i<12;i++)F.tick(delaysGraph,{...p,cascade:false},ds);
+assert.ok(ds.stats.d.queueDelay>=2);
+assert.ok(ds.dependencyTimeouts>0);
+delaysGraph.nodes[2].down=true;
+F.tick(delaysGraph,p,ds);
+assert.ok(ds.dependencyErrors>0);
+assert.equal(ds.stats.d.failed,true);
+assert.equal(ds.stats.d.queueDelay,null);
+console.log("OK: estimated delays, timeout exposure and unavailable dependencies");
