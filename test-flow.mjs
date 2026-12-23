@@ -16,3 +16,18 @@ const lag=F.create();g.nodes[2].down=false;g.nodes[5].down=true;for(let i=0;i<12
 const cascade={nodes:[{id:"client",type:"client"},{id:"a",type:"api",resources:{cap:100,limit:40}},{id:"d",type:"db",resources:{cap:1,limit:20}}],edges:[["client","a"],["a","d"]]};
 const cs=F.create();for(let i=0;i<20;i++)F.tick(cascade,{...p,cascade:true},cs);assert.equal(cs.failed.d,true);assert.equal(cs.failed.a,true);assert.ok(cs.incidents.findIndex(x=>x.id==="d")<cs.incidents.findIndex(x=>x.id==="a"));F.recover(cs,"a");assert.ok(!cs.failed.a);
 cascade.nodes[1].resources.protect=true;cascade.nodes[2].resources.protect=true;const safe=F.create();for(let i=0;i<20;i++)F.tick(cascade,{...p,cascade:true},safe);assert.ok(!safe.failed.a&&!safe.failed.d);assert.ok(safe.rejected>0);console.log("OK: cascade and load shedding");
+
+for (const enabled of [false,true]) {
+  const graph={nodes:[{id:"client",type:"client"},{id:"a",type:"api",resources:{cap:100,limit:50,protect:true}},{id:"d",type:"db",resources:{cap:1,limit:10,protect:true}},{id:"k",type:"queue",resources:{cap:100,limit:5,protect:true}}],edges:[["client","a"],["a","d"],["a","k"]]};
+  const state=F.create();
+  for(let i=0;i<100;i++){
+    F.tick(graph,{...p,cascade:enabled},state);
+    for(const n of graph.nodes.filter(n=>n.type!=="client")){
+      assert.ok(state.stats[n.id].backlog<=F.config(n).limit+1e-8,"bounded backlog "+n.id);
+      assert.ok(state.stats[n.id].blocked<=F.config(n).limit+1e-8,"bounded waiting "+n.id);
+    }
+  }
+  assert.ok(state.rejected>0);
+  assert.ok(!state.failed.d&&!state.failed.k);
+}
+console.log("OK: finite queues and Kafka backlog with cascade on/off");
