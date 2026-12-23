@@ -33,8 +33,10 @@ function progress(){const m=new Map();for(const a of state.attempts){const p=m.g
 function pick(){
  const p=progress(),now=Date.now(),recent=state.recent.slice(-5),ids=new Set(state.attempts.map(a=>a.id));
  const families=new Map(), flagged=new Set((state.reports||[]).map(r=>r.id));
+ const labTopics=new Set(TASKS.filter(t=>t.lab&&!flagged.has(t.id)&&!["Concurrency","Code Review"].includes(t.topic)).map(t=>t.topic));
  for(const t of TASKS){
   if(flagged.has(t.id))continue;
+  if(state.mode!=="review"&&labTopics.has(t.topic)&&!t.lab)continue;
   if(state.mode==="topic"&&t.topic!==state.topic)continue;
   if(state.mode==="review"&&!(p.has(t.templateId)&&p.get(t.templateId).streak===0))continue;
   if(!families.has(t.templateId))families.set(t.templateId,[]);
@@ -123,7 +125,7 @@ function reportButton(){
  const marked=(state.reports||[]).some(r=>r.id===state.active.id&&r.step===(state.active.step||0));
  view.append(button(marked?"⚑ Отмечено — изменить":"⚑ Баг / непонятно",()=>{render();reportForm()},"wide"));
 }
-function studyModule(t){return typeof THEORY!=="undefined"&&(THEORY[t.templateId]||TOPIC_THEORY[t.topic])||null}
+function studyModule(t){return t.module||(typeof THEORY!=="undefined"&&(THEORY[t.templateId]||TOPIC_THEORY[t.topic]))||null}
 function studyHelp(){if(!checkStorage())return false;if(!state.active.solved){state.active.hint=true;state.active.usedHelp=true;return save()!==false}return true}
 function studyPrompt(t,current){return ["GoForge Tactics: "+t.id,"Тема: "+t.topic,"Вопрос: "+current.question,"Код: "+(t.code||"—"),"Варианты: "+current.answers.join(" | "),"Объясни простыми словами, пошагово, с новым примером, применением в production и вопросом для собеседования. Затем проверь моё понимание."].join("\n")}
 function studyLab(t){
@@ -170,10 +172,12 @@ if(page==="game"){
  const a=state.active;if(!a){go("home");return}
  const t=byId.get(a.id),all=steps(t),i=a.step||0,current=all[i];
  view.append(el("p",t.topic+" · "+t.skill+" · уровень "+t.difficulty,"muted"));
+ if(t.lab&&t.intro){const p=panel();p.append(el("strong","Коротко о технологии"),el("p",t.intro));}
  if(t.code)view.append(el("pre",t.code));
  if(all.length>1){
    view.append(el("p",t.question),el("small","Ход "+(i+1)+" из "+all.length));
    const moves=a.moves||[];if(moves.length)view.append(el("pre",moves.join("\n"),"ok"));
+   if(t.lab&&i>0)view.append(el("p",all[i-1].explanation,"panel"));
  }
  title(current.question);
  for(const k of a.order){

@@ -7,6 +7,7 @@ function launch(){
  const node=()=>({textContent:"",className:"",style:{},dataset:{},append(){},replaceChildren(){},click(){},disabled:false});
  const ctx=vm.createContext({window:{scrollTo(){}},document:{getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement:node,querySelectorAll(){return []}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},navigator:{},confirm:()=>true,console});
  vm.runInContext(fs.readFileSync("tasks.js","utf8"),ctx);
+ vm.runInContext(fs.readFileSync("backend-labs.js","utf8"),ctx);
  vm.runInContext(fs.readFileSync("theory.js","utf8"),ctx);
  vm.runInContext(fs.readFileSync("sync.js","utf8"),ctx);
  vm.runInContext(fs.readFileSync("app.js","utf8"),ctx);
@@ -201,3 +202,13 @@ for(const t of searchTasks){assert.ok(t.frames.length>=2,t.id);const s=t.frames.
 assert.equal(a.run('algorithmFrames(byId.get("algo-binary-missing-01")).at(-1).state.l'),2);
 assert.equal(a.run('algorithmFrames(byId.get("algo-prefix-sum-01")).at(-1).state.p.join(",")'),'0,3,23,27,31');
 console.log('OK: 120 search/window/prefix/two-pointer traces and final states');
+
+// New scenarios retain legacy IDs and prioritize fresh backend practice.
+a.run('state=fresh();state.mode="topic"');
+for(const topic of ["PostgreSQL","Kafka","Redis","HTTP","gRPC","Сети","Docker","Kubernetes","Observability","Production","Тестирование","Go · Архитектура","System Design"]){
+ a.run('state.topic='+JSON.stringify(topic));
+ assert.equal(a.run('pick().lab'),true,topic);
+}
+assert.equal(a.run('TASKS.filter(t=>t.lab).length'),28);
+assert.equal(a.run('TASKS.filter(t=>t.lab).every(t=>t.intro&&t.steps.every(s=>s.explanation)&&studyModule(t))'),true);
+console.log("OK: backend labs and topic selection");

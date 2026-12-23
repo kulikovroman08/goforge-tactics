@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 const context={window:{}};
 vm.runInNewContext(fs.readFileSync("tasks.js","utf8"),context);
+vm.runInNewContext(fs.readFileSync("backend-labs.js","utf8"),context);
 const tasks=context.window.TASKS;
 assert.ok(Array.isArray(tasks)&&tasks.length>=300);
 assert.equal(new Set(tasks.map(t=>t.id)).size,tasks.length);
