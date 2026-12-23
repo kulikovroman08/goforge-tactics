@@ -9,4 +9,6 @@ assert.ok(s.stats.d.backlog>0);assert.ok(s.stored.d>0);assert.ok(s.delivered>0);
 assert.equal(F.cost({type:"api",resources:{cpu:2,ram:2}}),2260.8);
 g.nodes[2].down=true;const stored=s.stored.d;F.tick(g,p,s);assert.equal(s.stored.d,stored);assert.ok(s.lost>0);
 const bad={nodes:[{id:"client",type:"client"},{id:"a",type:"api"},{id:"l",type:"lb"},{id:"d",type:"db"}],edges:[["client","a"],["a","l"],["l","d"]]};const b=F.create();F.tick(bad,p,b);F.tick(bad,p,b);
-assert.ok(b.lost>0);assert.equal(b.stored.d,undefined);console.log("OK flow queues, persistence, failures, cost, invalid path");
+assert.ok(b.lost>0);assert.equal(b.stored.d||0,0);console.log("OK flow queues, persistence, failures, cost, invalid path");
+
+const lag=F.create();g.nodes[2].down=false;g.nodes[5].down=true;for(let i=0;i<12;i++)F.tick(g,p,lag);assert.ok(lag.kafkaPending.k>0);assert.equal(lag.delivered||0,0);g.nodes[5].down=false;for(let i=0;i<12;i++)F.tick(g,p,lag);assert.ok(lag.delivered>0);console.log("OK: Kafka backlog survives unavailable consumer");

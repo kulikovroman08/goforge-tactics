@@ -24,13 +24,13 @@ function tick(g,p,s,mode="peak"){
  else if(["db","shard"].includes(n.type)){s.done+=a.r+a.w;s.stored[n.id]=(s.stored[n.id]||0)+a.w;if(targets(n,["outbox"]).length)route(n,["outbox"],"e",a.w)}
  else if(["cache","replica"].includes(n.type)){s.done+=a.r}
  else if(n.type==="outbox")route(n,["queue"],"e",a.e);
- else if(n.type==="queue"){s.events+=a.e;route(n,["worker"],"e",a.e)}
+ else if(n.type==="queue"){s.events+=a.e;s.kafkaPending??={};s.kafkaPending[n.id]=(s.kafkaPending[n.id]||0)+a.e;const workers=targets(n,["worker"]);if(workers.length){const available=workers.reduce((sum,w)=>sum+Math.max(0,config(w).cap-(q[w.id]?.e||0)),0);const send=Math.min(s.kafkaPending[n.id],available);route(n,["worker"],"e",send);s.kafkaPending[n.id]-=send}}
  else if(n.type==="worker"){s.delivered=(s.delivered||0)+a.e;if(targets(n,["ws"]).length)route(n,["ws"],"e",a.e)}
  else if(n.type==="ws"){s.realtime=(s.realtime||0)+a.e}
  else s.done+=processed;
  }
  for(const [id,v] of Object.entries(next)){q[id]??={r:0,w:0,e:0};for(const k of ["r","w","e"])q[id][k]+=v[k]}
- for(const n of g.nodes){if(n.type==="client")continue;const z=q[n.id]||{r:0,w:0,e:0};stats[n.id].backlog=z.r+z.w+z.e;stats[n.id].arrival=Object.values(next[n.id]||{}).reduce((a,b)=>a+b,0);stats[n.id].util=Math.max(stats[n.id].util,stats[n.id].cap?stats[n.id].arrival/stats[n.id].cap:0)}
+ for(const n of g.nodes){if(n.type==="client")continue;const z=q[n.id]||{r:0,w:0,e:0};stats[n.id].backlog=z.r+z.w+z.e+(s.kafkaPending?.[n.id]||0);stats[n.id].arrival=Object.values(next[n.id]||{}).reduce((a,b)=>a+b,0);stats[n.id].util=Math.max(stats[n.id].util,stats[n.id].cap?stats[n.id].arrival/stats[n.id].cap:0)}
  s.stats=stats;s.edges=edges;s.time++;return s
 }
 root.GoForgeFlow={profiles,config,cost,create,tick};
