@@ -1,23 +1,25 @@
 (function(root){
 const profiles={api:[2,4,500],db:[4,16,1000],cache:[2,8,5000],lb:[2,2,5000],replica:[4,16,1000],shard:[4,16,1000],router:[2,4,3000],queue:[4,8,2000],worker:[2,4,300],ws:[2,4,1000],object:[4,8,1000],cdn:[2,4,5000],outbox:[2,4,500],payment:[0,0,100]};
-const config=n=>({cpu:profiles[n.type]?.[0]||0,ram:profiles[n.type]?.[1]||0,cap:profiles[n.type]?.[2]||1000000,...n.resources});
+const config=n=>({cpu:profiles[n.type]?.[0]||0,ram:profiles[n.type]?.[1]||0,cap:profiles[n.type]?.[2]||1000000,limit:(profiles[n.type]?.[2]||1000000)*10,...n.resources});
 const cost=n=>{const r=config(n);return 720*(r.cpu*1.24+r.ram*.33)};
-function create(){return {time:0,queues:{},stats:{},stored:{},done:0,lost:0,events:0,edges:{}}}
+function create(){return {time:0,queues:{},stats:{},stored:{},done:0,lost:0,events:0,edges:{},failed:{},incidents:[],blocked:{},rejected:0}}
 function tick(g,p,s,mode="peak"){
- const live=g.nodes.filter(n=>!n.down),by=Object.fromEntries(g.nodes.map(n=>[n.id,n])),q=s.queues,stats={},edges={},next={};const rate=root.GoForgeModel.calc(p);
- const add=(id,k,v,from)=>{if(v<=0)return;if(!by[id]||by[id].down){s.lost+=v;return}next[id]??={r:0,w:0,e:0};next[id][k]+=v;if(from)edges[from+"→"+id]=(edges[from+"→"+id]||0)+v};
- const targets=(n,types)=>g.edges.filter(e=>e[0]===n.id&&by[e[1]]&&!by[e[1]].down&&types.includes(by[e[1]].type)).map(e=>by[e[1]]);
+ const down=n=>n.down||s.failed[n.id], log=(id,msg)=>{s.incidents.push({time:s.time+1,id,msg});if(s.incidents.length>100)s.incidents.shift()},by=Object.fromEntries(g.nodes.map(n=>[n.id,n])),q=s.queues,stats={},edges={},next={};const rate=root.GoForgeModel.calc(p);
+ const add=(id,k,v,from)=>{if(v<=0)return;if(!by[id]||down(by[id])){s.lost+=v;s.rejected+=v;return}next[id]??={r:0,w:0,e:0};next[id][k]+=v;if(from)edges[from+"→"+id]=(edges[from+"→"+id]||0)+v};
+ const targets=(n,types)=>g.edges.filter(e=>e[0]===n.id&&by[e[1]]&&!down(by[e[1]])&&types.includes(by[e[1]].type)).map(e=>by[e[1]]);
  const route=(n,types,k,v,fan=false)=>{if(v<=0)return;const t=targets(n,types);if(!t.length){s.lost+=v;return}for(const x of t)add(x.id,k,fan?v:v/t.length,n.id)};
  const r=mode==="peak"?rate.pr:rate.r,w=mode==="peak"?rate.pw:rate.w;
- const client=by.client;if(client&&!client.down){route(client,["lb","api"],"r",r);route(client,["lb","api"],"w",w)}else s.lost+=r+w;
- for(const n of g.nodes){if(n.type==="client")continue;const old=q[n.id]||{r:0,w:0,e:0},total=old.r+old.w+old.e,cap=n.down?0:config(n).cap,ratio=total?Math.min(1,cap/total):0,a={r:old.r*ratio,w:old.w*ratio,e:old.e*ratio};q[n.id]={r:Math.max(0,old.r-a.r),w:Math.max(0,old.w-a.w),e:Math.max(0,old.e-a.e)};
+ const client=by.client;if(client&&!down(client)){route(client,["lb","api"],"r",r);route(client,["lb","api"],"w",w)}else s.lost+=r+w;
+ for(const n of g.nodes){if(n.type==="client")continue;const old=q[n.id]||{r:0,w:0,e:0},total=old.r+old.w+old.e,cap=down(n)?0:config(n).cap,ratio=total?Math.min(1,cap/total):0,a={r:old.r*ratio,w:old.w*ratio,e:old.e*ratio};q[n.id]={r:Math.max(0,old.r-a.r),w:Math.max(0,old.w-a.w),e:Math.max(0,old.e-a.e)};
  const processed=a.r+a.w+a.e;
  stats[n.id]={incoming:total,processed,cap,util:cap?total/cap:0,backlog:total-processed};
- if(n.down)continue;
+ if(down(n))continue;
  if(n.type==="lb"){route(n,["api"],"r",a.r);route(n,["api"],"w",a.w)}
  else if(n.type==="api"){const caches=targets(n,["cache"]),reads=targets(n,["replica","db","router"]),writes=targets(n,["db","router"]);const cacheReads=caches.length?a.r*Math.max(0,Math.min(100,p.hit))/100:0;const miss=a.r-cacheReads;
  if(caches.length)route(n,["cache"],"r",cacheReads);if(reads.length)route(n,["replica","db","router"],"r",miss);else s.lost+=miss;
  if(writes.length)route(n,["db","router"],"w",a.w);else s.lost+=a.w;
+ // Approximate waiting request slots, not actual Go goroutine or connection counts.
+ const unavailable=(!reads.length?miss:0)+(!writes.length?a.w:0);const slow=[...reads,...writes].some(d=>(s.stats[d.id]?.backlog||0)>config(d).cap*2);const waiting=unavailable+(slow?miss+a.w-unavailable:0);s.blocked[n.id]=Math.max(0,(s.blocked[n.id]||0)*.8+waiting);
  if(targets(n,["queue"]).length)route(n,["queue"],"e",a.w);
  }
  else if(n.type==="router"){route(n,["shard"],"r",a.r);route(n,["shard"],"w",a.w)}
@@ -30,8 +32,9 @@ function tick(g,p,s,mode="peak"){
  else s.done+=processed;
  }
  for(const [id,v] of Object.entries(next)){q[id]??={r:0,w:0,e:0};for(const k of ["r","w","e"])q[id][k]+=v[k]}
- for(const n of g.nodes){if(n.type==="client")continue;const z=q[n.id]||{r:0,w:0,e:0};stats[n.id].backlog=z.r+z.w+z.e+(s.kafkaPending?.[n.id]||0);stats[n.id].arrival=Object.values(next[n.id]||{}).reduce((a,b)=>a+b,0);stats[n.id].util=Math.max(stats[n.id].util,stats[n.id].cap?stats[n.id].arrival/stats[n.id].cap:0)}
+ for(const n of g.nodes){if(n.type==="client")continue;const z=q[n.id]||{r:0,w:0,e:0};const cfg=config(n);let backlog=z.r+z.w+z.e+(s.kafkaPending?.[n.id]||0);const limit=Math.max(1,cfg.limit);if(!down(n)&&backlog+(s.blocked[n.id]||0)>=limit){if(n.resources?.protect){const excess=Math.max(0,z.r+z.w+z.e-limit);const sum=z.r+z.w+z.e;if(excess&&sum){for(const k of ["r","w","e"])z[k]*=(sum-excess)/sum;s.lost+=excess;s.rejected+=excess;log(n.id,"Лимит очереди: лишние операции отклонены, блок остаётся доступен");}s.blocked[n.id]=0;}else if(p.cascade){s.failed[n.id]=true;log(n.id,"Критический лимит "+Math.round(limit)+" превышен: учебный отказ. "+(s.blocked[n.id]?"Причина: ожидание зависимостей / заполнение пула.":"Причина: накопление очереди."));}}stats[n.id].backlog=z.r+z.w+z.e+(s.kafkaPending?.[n.id]||0);stats[n.id].blocked=s.blocked[n.id]||0;stats[n.id].failed=!!s.failed[n.id];stats[n.id].arrival=Object.values(next[n.id]||{}).reduce((a,b)=>a+b,0);stats[n.id].util=Math.max(stats[n.id].util,stats[n.id].cap?stats[n.id].arrival/stats[n.id].cap:0)}
  s.stats=stats;s.edges=edges;s.time++;return s
 }
-root.GoForgeFlow={profiles,config,cost,create,tick};
+function recover(s,id){delete s.failed[id];s.blocked[id]=0;s.incidents.push({time:s.time,id,msg:"Ручное восстановление; накопленные операции сохранены в учебной модели"});}
+root.GoForgeFlow={profiles,config,cost,create,tick,recover};
 })(typeof window!=="undefined"?window:globalThis);
