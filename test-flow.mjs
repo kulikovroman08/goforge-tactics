@@ -14,7 +14,7 @@ assert.ok(b.lost>0);assert.equal(b.stored.d||0,0);console.log("OK flow queues, p
 const lag=F.create();g.nodes[2].down=false;g.nodes[5].down=true;for(let i=0;i<12;i++)F.tick(g,p,lag);assert.ok(lag.kafkaPending.k>0);assert.equal(lag.delivered||0,0);g.nodes[5].down=false;for(let i=0;i<12;i++)F.tick(g,p,lag);assert.ok(lag.delivered>0);console.log("OK: Kafka backlog survives unavailable consumer");
 
 const cascade={nodes:[{id:"client",type:"client"},{id:"a",type:"api",resources:{cap:100,limit:40}},{id:"d",type:"db",resources:{cap:1,limit:20}}],edges:[["client","a"],["a","d"]]};
-const cs=F.create();for(let i=0;i<20;i++)F.tick(cascade,{...p,cascade:true},cs);assert.equal(cs.failed.d,true);assert.equal(cs.failed.a,true);assert.ok(cs.incidents.findIndex(x=>x.id==="d")<cs.incidents.findIndex(x=>x.id==="a"));F.recover(cs,"a");assert.ok(!cs.failed.a);
+const cs=F.create();for(let i=0;i<20;i++)F.tick(cascade,{...p,cascade:true},cs);assert.equal(cs.failed.d,true);assert.equal(cs.failed.a,true);assert.ok(cs.incidents.findIndex(x=>x.id==="d"&&x.kind==="failure")<cs.incidents.findIndex(x=>x.id==="a"&&x.kind==="failure"));F.recover(cs,"a");assert.ok(!cs.failed.a);assert.equal(cs.incidents.at(-1).kind,"recovery");
 cascade.nodes[1].resources.protect=true;cascade.nodes[2].resources.protect=true;const safe=F.create();for(let i=0;i<20;i++)F.tick(cascade,{...p,cascade:true},safe);assert.ok(!safe.failed.a&&!safe.failed.d);assert.ok(safe.rejected>0);console.log("OK: cascade and load shedding");
 
 for (const enabled of [false,true]) {
