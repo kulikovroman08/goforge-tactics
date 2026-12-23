@@ -13,7 +13,9 @@ try {
     await page.goto("http://127.0.0.1:8765");
     await page.getByRole("button",{name:"System Design · конструктор",exact:true}).click();
     await page.getByRole("button",{name:"4 Схема",exact:true}).click();
+    if(mobile)await page.locator(".mobile-design-tools").getByRole("button",{name:"Эталоны",exact:true}).click();
     await page.getByRole("button",{name:"Пример минимальной схемы",exact:true}).click();
+    if(mobile)await page.getByRole("button",{name:"Закрыть",exact:true}).click();
     const sim=page.locator("[data-flow-live]");
     const time=async()=>Number((await sim.locator("pre").first().innerText()).match(/Время: (\d+)/)[1]);
     assert.equal(await time(),0);
@@ -28,7 +30,7 @@ try {
     await sim.getByRole("button",{name:"Сброс",exact:true}).click();
     assert.equal(await time(),0);
     assert.equal(await page.locator('svg[aria-label="Архитектурная схема"] g[role="button"]').count(),3);
-    await page.getByRole("button",{name:"Эталоны",exact:true}).click();
+    await (mobile?page.locator(".mobile-design-tools"):page.locator(".design-side")).getByRole("button",{name:"Эталоны",exact:true}).click();
     await page.getByRole("button",{name:"Загрузить эталон",exact:true}).waitFor();
     page.once("dialog",d=>d.accept());
     await page.getByRole("button",{name:"Загрузить эталон",exact:true}).click();
@@ -36,8 +38,16 @@ try {
     await page.locator(".design-canvas svg g[role=button]").first().press("Enter");
     await page.getByRole("button",{name:"Соединить →",exact:true}).click();
     await page.locator(".design-canvas svg g[role=button]").last().press("Enter");
-    await page.getByRole("button",{name:"Связи",exact:true}).click();
+    await (mobile?page.locator(".mobile-design-tools"):page.locator(".design-side")).getByRole("button",{name:"Связи",exact:true}).click();
     assert.equal(await page.getByRole("button",{name:"Удалить связь",exact:true}).count(),3);
+    await (mobile?page.locator(".mobile-design-tools"):page.locator(".design-side")).getByRole("button",{name:"Эталоны",exact:true}).click();
+    page.once("dialog",d=>d.accept());
+    await page.getByRole("button",{name:"Учиться пошагово",exact:true}).click();
+    assert.equal(await page.locator(".design-canvas svg g[role=button]").count(),1);
+    await page.getByRole("button",{name:"Добавить следующий блок",exact:true}).click();
+    assert.equal(await page.locator(".design-canvas svg g[role=button]").count(),2);
+    await page.getByRole("button",{name:"Добавить следующий блок",exact:true}).click();
+    assert.equal(await page.locator(".design-canvas svg g[role=button]").count(),3);
     assert.deepEqual(errors,[]);
     await context.close();
   }
