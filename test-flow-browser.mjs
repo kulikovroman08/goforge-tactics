@@ -12,6 +12,9 @@ try {
     page.on("pageerror",e=>errors.push(e.message));
     await page.goto("http://127.0.0.1:8765");
     await page.getByRole("button",{name:"System Design · конструктор",exact:true}).click();
+    await page.getByRole("button",{name:"2 Нагрузка",exact:true}).click();
+    await page.locator(".design-choice").first().getByRole("button",{name:"100 000",exact:true}).click();
+    assert.ok((await page.locator(".design-choice").first().innerText()).includes("100"));
     await page.getByRole("button",{name:"4 Схема",exact:true}).click();
     if(mobile)await page.locator(".mobile-design-tools").getByRole("button",{name:"Эталоны",exact:true}).click();
     await page.getByRole("button",{name:"Пример минимальной схемы",exact:true}).click();
@@ -25,13 +28,17 @@ try {
     await sim.getByRole("button",{name:"+1 секунда",exact:true}).click();
     assert.equal(await time(),1);
     await sim.getByRole("button",{name:/RUN/}).click();
+    await page.evaluate(()=>{window.savedFlowDetails=document.querySelector("[data-flow-details]");window.savedFlowDetails.scrollTop=100;window.savedFlowScroll=window.savedFlowDetails.scrollTop;window.savedRunButton=document.querySelector("[data-flow-controls] button")});
     await page.waitForFunction(()=>Number(document.querySelector("[data-flow-live] pre").textContent.match(/Время: (\d+)/)[1])>=2);
+    assert.ok(await page.evaluate(()=>window.savedFlowDetails===document.querySelector("[data-flow-details]")&&window.savedRunButton===document.querySelector("[data-flow-controls] button")&&window.savedFlowDetails.scrollTop===window.savedFlowScroll),"live controls and detail scroll preserved");
     await sim.getByRole("button",{name:/Pause/}).click();
     const stopped=await time();
     await page.waitForTimeout(1200);
     assert.equal(await time(),stopped);
     await sim.getByRole("button",{name:"Сброс",exact:true}).click();
     assert.equal(await time(),0);
+    await sim.getByRole("button",{name:"✕ Закрыть",exact:true}).click();
+    assert.ok(await page.locator("[data-flow-details]").isHidden());
     assert.equal(await page.locator('svg[aria-label="Архитектурная схема"] g[role="button"]').count(),3);
     await (mobile?page.locator(".mobile-design-tools"):page.locator(".design-side")).getByRole("button",{name:"Эталоны",exact:true}).click();
     await page.getByRole("button",{name:"Загрузить эталон",exact:true}).waitFor();
