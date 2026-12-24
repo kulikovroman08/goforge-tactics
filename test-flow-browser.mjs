@@ -20,11 +20,12 @@ try {
     await page.getByRole("button",{name:"Пример минимальной схемы",exact:true}).click();
     if(mobile)await page.getByRole("button",{name:"Закрыть",exact:true}).click();
     const sim=page.locator("[data-flow-live]");
-    assert.equal(await sim.locator("[data-metric-value]").count(),12);
+    assert.equal(await sim.locator("[data-metric-value]").count(),13);
     assert.ok(await sim.getByText("Сверх ёмкости (B)",{exact:true}).isVisible());
     await page.waitForFunction(()=>{const c=document.querySelector(".design-canvas"),s=c.querySelector("svg");return s.style.height.endsWith("px")&&s.getBoundingClientRect().height<=c.clientHeight+2});
     const bounds=await sim.boundingBox();assert.ok(bounds.y+bounds.height<=(mobile?844:900)+2,"RUN controls inside viewport");
-    await sim.getByRole("button",{name:"Метрики",exact:true}).click();
+    await sim.getByRole("button",{name:"Входящие/с — пояснение",exact:true}).click();
+    assert.ok(await sim.locator("svg[aria-label=\"История метрики\"]").isVisible());
     const time=async()=>Number((await sim.locator("pre").first().innerText()).match(/Время: (\d+)/)[1]);
     assert.equal(await time(),0);
     await sim.getByRole("button",{name:"+1 секунда",exact:true}).click();
