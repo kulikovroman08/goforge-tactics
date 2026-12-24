@@ -27,6 +27,7 @@ jobs:
       - run: node test-flow.mjs
       - run: node test-design-references.mjs
       - run: node test-live-labs.mjs
+      - run: node test-writing.mjs
       - run: npm install --no-save --no-package-lock playwright@1.58.2
       - run: npx playwright install --with-deps chromium
       - run: node test-flow-browser.mjs
