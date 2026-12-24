@@ -139,25 +139,31 @@ function studyLab(t){
  root.append(el("p",f.note));const g=el("div",undefined,"actions"),prev=button("← Назад",()=>{step--;draw()}),next=button("Дальше →",()=>{step++;draw()});prev.disabled=step===0;next.disabled=step===frames.length-1;g.append(prev,next,button("Сначала",()=>{step=0;draw()}));root.append(g);
  }draw();return root;
 }
+
+function interactiveTaskExplanation(t,current){
+ const model=taskExplanationFrames(t,current),root=el("section",undefined,"panel task-trace");let step=0;
+ const display=v=>v===undefined?"—":v===null?"nil":typeof v==="object"?JSON.stringify(v):String(v);
+ function draw(){root.replaceChildren();const f=model.frames[step],prev=model.frames[step-1];root.append(el("h3",model.kind==="state"?"Как работает именно этот код":"Как рассуждать в этой задаче"),el("small",(model.kind==="state"?"Учебная модель состояния · ":"Пошаговое объяснение, не трассировка исполнения · ")+(step+1)+"/"+model.frames.length));
+ if(t.code&&model.kind==="state"){const code=el("div",undefined,"trace-code");const lines=t.code.split("\n"),compact=x=>String(x).replace(/\s+/g,"");let match=lines.findIndex(x=>compact(x)===compact(f.code));if(match<0&&f.code?.length>5)match=lines.findIndex(x=>compact(x).includes(compact(f.code)));for(const [i,line] of lines.entries())code.append(el("div",(i+1)+"  "+line,"trace-line"+(i===match?" trace-current":"")));root.append(code);if(match<0)root.append(el("small","Текущее учебное действие: "+f.code));}
+ else root.append(el("pre",f.code||""));
+ const nav=el("div",undefined,"actions trace-nav"),back=button("← Назад",()=>{step--;draw()}),next=button(step===model.frames.length-1?"С начала":"Дальше →",()=>{step=step===model.frames.length-1?0:step+1;draw()},"primary");back.disabled=step===0;nav.append(back,next);root.append(nav,el("p",f.note||"","trace-note"));
+ const cells=(name,values,old)=>{const group=el("div",undefined,"trace-group");group.append(el("strong",name));const row=el("div",undefined,"trace-cells");for(const [i,v] of values.entries()){const cell=el("div",undefined,"trace-cell"+(old&&display(v)!==display(old[i])?" trace-changed":""));cell.append(el("small","["+i+"]"),el("strong",display(v)));row.append(cell)}if(!values.length)row.append(el("small","Пусто"));group.append(row);root.append(group)};
+ function stateRows(obj,old={}){for(const [k,v] of Object.entries(obj||{})){if(Array.isArray(v)){cells(k,v,old[k]);continue}const group=el("div",undefined,"trace-variable"+(Object.hasOwn(old,k)&&display(v)!==display(old[k])?" trace-changed":""));group.append(el("small",k),el("strong",display(v)));root.append(group)}}
+ for(const row of f.rows||[])cells(row.name,row.values,prev?.rows?.find(r=>r.name===row.name)?.values);
+ stateRows(f.state,prev?.state);stateRows(f.vars,prev?.vars);if(f.refs)stateRows(Object.fromEntries(Object.entries(f.refs).map(([k,v])=>[k,v===null?"nil":"→ "+v])),Object.fromEntries(Object.entries(prev?.refs||{}).map(([k,v])=>[k,v===null?"nil":"→ "+v])));
+ if(step===model.frames.length-1)root.append(el("p","Вывод: "+(current.explanation||t.explanation),"trace-note"));
+ }
+ draw();return root;
+}
 function solutionPanel(t,current,a){
  const p=panel(),m=studyModule(t);
  p.append(el("h2","Почему такой ответ?"),el("strong","Правильный ответ: "+current.answers[0],"ok"));
  if(t.steps&&a.moves?.length)p.append(el("h3","Все правильные ходы"),el("pre",a.moves.join("\n")));
  if(m)p.append(el("h3","Мини-теория"),el("p",m.rule));
- const sliceFrames=sliceTaskFrames(t);
- if(sliceFrames.length){p.append(el("h3","Состояние массива в этой задаче"));for(const f of sliceFrames){p.append(el("pre",f.code),el("p",f.note));for(const r of f.rows)p.append(el("pre",r.name+": ["+r.values.join(", ")+"]"));}}
- const objectFrames=[...mapStructFrames(t),...loopFunctionFrames(t),...algorithmFrames(t)];
- if(objectFrames.length){p.append(el("h3","Состояние данных по шагам"));for(const f of objectFrames)p.append(el("pre",f.code),el("p",f.note),el("pre",JSON.stringify(f.state,null,2)));}
- const trace=pointerTrace(t),guided=guidedSolution(t),lines=guided.lines;
- if(trace.length||lines.length){
- p.append(el("h3",guided.specific?"Разбор по строкам":"Как читать код"));if(!guided.specific)p.append(el("small","Базовый разбор конструкций, не трассировка выполнения. Индивидуальное объяснение можно запросить через «Баг / непонятно»."));
- for(const [i,s] of (trace.length?trace:lines).entries()){
- p.append(el("small","Строка "+(i+1)),el("pre",s.code),el("p",s.note));
- if(s.vars){const g=el("div");g.style.display="flex";g.style.flexWrap="wrap";g.style.gap="6px";for(const [k,v] of [...Object.entries(s.vars),...Object.entries(s.refs).map(([k,v])=>[k,v===null?"nil":"→ "+v])]){const cell=el("div",k+" = "+v);cell.style.border="1px solid currentColor";cell.style.padding="8px";cell.style.borderRadius="6px";g.append(cell)}p.append(g)}
- }
- }else if(t.code){p.append(el("h3","Код задачи"),el("pre",t.code),el("small","Подробный построчный разбор этого семейства пока не подготовлен."))}
- p.append(el("h3","Как прийти к ответу"));for(const s of solutionStages(t)){p.append(el("p",s.question));if(s.hint)p.append(el("p","На что смотреть: "+s.hint));p.append(el("strong","Ответ: "+s.answer));if(s.explanation&&s.explanation!==t.explanation)p.append(el("p",s.explanation))}p.append(el("h3","Главное правило"),el("p",t.explanation));
- if(m){p.append(el("h3","Наглядный пример по теме"),studyLab(t))}
+ p.append(interactiveTaskExplanation(t,current));
+ const details=el("details");details.append(el("summary","Дополнительные пояснения и теория"));p.append(details);
+ details.append(el("h3","Как прийти к ответу"));for(const s of solutionStages(t)){details.append(el("p",s.question));if(s.hint)details.append(el("p","На что смотреть: "+s.hint));details.append(el("strong","Ответ: "+s.answer));if(s.explanation&&s.explanation!==t.explanation)details.append(el("p",s.explanation))}details.append(el("h3","Главное правило"),el("p",t.explanation));
+ if(m){details.append(el("h3","Другой пример по теме (не код текущей задачи)"),studyLab(t),el("p","На собеседовании: "+m.interview),el("p","В production: "+m.production))}if(window.GoForgeWriting?.bank[t.topic])p.append(button("Закрепить тему — пишем руками",()=>{window.openWriting(t.topic);go("writing")},"wide"));
  return p;
 }
 function studyButtons(t,current){
@@ -180,6 +186,7 @@ if(page==="game"){
    if(t.lab&&i>0)view.append(el("p",all[i-1].explanation,"panel"));
  }
  title(current.question);
+ if(!a.solved){const open=button("Разобрать пошагово · подсказка",()=>{if(!studyHelp())return;open.disabled=true;const trace=interactiveTaskExplanation(t,current);open.parentNode.insertBefore(trace,open.nextSibling)},"wide");view.append(open)}
  for(const k of a.order){
    const b=button(current.answers[k],()=>{if(!checkStorage())return;if(k===0)finish();else{a.bad.push(k);save();render()}},"wide"+(a.solved&&k===0?" correct":a.bad.includes(k)?" wrong":""));
    b.disabled=a.solved||a.bad.includes(k);view.append(b)

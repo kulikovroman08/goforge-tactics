@@ -212,3 +212,9 @@ for(const topic of ["PostgreSQL","Kafka","Redis","HTTP","gRPC","Сети","Docke
 assert.equal(a.run('TASKS.filter(t=>t.lab).length'),28);
 assert.equal(a.run('TASKS.filter(t=>t.lab).every(t=>t.intro&&t.steps.every(s=>s.explanation)&&studyModule(t))'),true);
 console.log("OK: backend labs and topic selection");
+
+const coverage=a.run("taskExplanationCoverage(TASKS)");assert.equal(Object.keys(coverage).length,28);for(const [topic,c] of Object.entries(coverage)){assert.equal(c.total,c.state+c.reasoning,topic);assert.ok(c.total>0)}assert.equal(a.run('taskExplanationFrames(byId.get("algo-bubble-pass-01"),byId.get("algo-bubble-pass-01")).kind'),"state");assert.ok(a.run('taskExplanationFrames(byId.get("algo-bubble-pass-01"),byId.get("algo-bubble-pass-01")).frames.length')>3);console.log("Explanation coverage by topic",JSON.stringify(coverage));
+
+const expanded=a.run("taskExplanationCoverage(TASKS)");for(const topic of ["Concurrency","Go · Интерфейсы","Go · Ошибки","Go · Строки","Go · Фундамент"])assert.ok(expanded[topic].state>0,topic);assert.ok(expanded["Алгоритмы"].state>150);assert.equal(a.run('extraTaskFrames(byId.get("algo-stack-pop-01")).at(-1).state.len'),2);assert.equal(a.run('extraTaskFrames(byId.get("go-channel-close-01")).at(-1).state.ok'),false);assert.equal(a.run('extraTaskFrames(byId.get("final-interface-nil-pointer-01")).at(-1).state.ok'),true);console.log("Expanded explanation coverage",JSON.stringify(expanded));
+
+assert.equal(a.run('extraTaskFrames(byId.get("go-channel-close-gen-01")).at(-1).state.ok2'),false);assert.equal(a.run('extraTaskFrames(byId.get("go-channel-close-01")).at(-1).state.v'),0);
