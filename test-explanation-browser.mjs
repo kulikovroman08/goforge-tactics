@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { spawn } from "node:child_process";
+const origin=process.env.GOFORGE_TEST_URL||"http://127.0.0.1:8766";
+const server=process.env.GOFORGE_TEST_URL?null:spawn("python3",["-m","http.server","8766","--bind","127.0.0.1"],{stdio:"ignore"});
+let browser;
+try{
+ for(let i=0;i<60;i++){try{if((await fetch(origin)).ok)break}catch{} await new Promise(r=>setTimeout(r,100))}
+ browser=await chromium.launch({headless:true,...(process.env.GOFORGE_CHROME?{executablePath:process.env.GOFORGE_CHROME}:{})});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:"block"});
+ const page=await context.newPage(),errors=[];
+ page.on("pageerror",error=>errors.push(String(error)));
+ await page.goto(origin);
+ await page.waitForFunction(()=>typeof TASKS!=="undefined"&&TASKS.length===2526);
+ // Use a fresh anonymous browser context and seed an active position. Answer
+ // through the normal UI, never the finish() method or a real user's state.
+ const ids=await page.evaluate(()=>{
+  const topics=[...new Set(TASKS.map(t=>t.topic))];
+  const sample=topics.map(topic=>TASKS.find(t=>t.topic===topic&&!t.lab).id);
+  return [...new Set([...sample,"algo-insertion-step-01","algo-window-max-01","combo-reverse-01","go-assign-if-01","slice-copy-short-01","go-copy-overlap-01","backend-lab-kafka-outbox","backend-lab-sd-messenger","sql2-join-where-gen-02","final-interface-nil-pointer-03"].map(id=>byId.has(id)?id: TASKS.find(t=>t.templateId===id)?.id).filter(Boolean))];
+ });
+ async function prepare(id){
+  return page.evaluate(id=>{
+   const t=byId.get(id);
+   state.active={id,order:[0,1,2,3],bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};
+   save();go("game");
+   return steps(t).map(s=>s.answers[0]);
+  },id);
+ }
+ for(const id of ids){
+  const answers=await prepare(id);
+  for(const answer of answers){
+   // Correct option is deliberately placed first without changing the bank.
+   const b=page.getByRole("button",{name:answer,exact:true});
+   assert.ok(await b.count()>0,id+" missing answer");
+   await b.first().click();
+  }
+  assert.equal(await page.evaluate(()=>state.active.solved),true,id);
+  const trace=page.locator(".task-trace");
+  assert.ok(await trace.isVisible(),id);
+  assert.ok((await trace.locator(".trace-note").first().innerText()).trim().length>0,id);
+  const frames=await page.evaluate(()=>{const t=byId.get(state.active.id);return taskExplanationFrames(t,steps(t).at(-1)).frames.length});
+  assert.ok(frames>=2,id);
+  for(let i=1;i<frames;i++)await trace.getByRole("button",{name:"Дальше →",exact:true}).click();
+  assert.ok(await trace.getByRole("button",{name:"С начала",exact:true}).isVisible(),id);
+  await trace.getByRole("button",{name:"← Назад",exact:true}).click();
+  assert.ok(await trace.getByRole("button",{name:"Дальше →",exact:true}).isVisible(),id);
+  const dimensions=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+  assert.ok(dimensions.scroll<=dimensions.w+2,id+" horizontal overflow");
+  console.log("Solved and reviewed",id,frames,"frames");
+ }
+ const assisted=await prepare("ptr-copy-01");
+ await page.getByRole("button",{name:"Разобрать пошагово · подсказка",exact:true}).click();
+ assert.ok(await page.locator(".task-trace").isVisible());
+ await page.getByRole("button",{name:assisted[0],exact:true}).first().click();
+ assert.equal(await page.evaluate(()=>state.attempts.at(-1).clean),false);
+ assert.equal(await page.evaluate(()=>state.attempts.at(-1).hint),true);
+ assert.equal(await page.evaluate(()=>state.attempts.filter(a=>a.clean).length),ids.length);
+ await page.reload();assert.equal(await page.evaluate(()=>state.attempts.length),ids.length+1);
+ assert.deepEqual(errors,[]);
+ console.log("PASS: mobile answer/trace/back/next/assisted scoring/reload;",ids.length,"unassisted positions plus one assisted");
+ await context.close();
+}finally{await browser?.close();server?.kill();}

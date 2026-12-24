@@ -21,6 +21,7 @@ jobs:
       - run: node generate-variants.mjs --check
       - run: node validate.mjs
       - run: node test-app.mjs
+      - run: node test-explanation-review.mjs
       - run: node test-sync.mjs
       - run: node --check design-studio.js
       - run: node test-design.mjs
@@ -31,3 +32,4 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1.58.2
       - run: npx playwright install --with-deps chromium
       - run: node test-flow-browser.mjs
+      - run: node test-explanation-browser.mjs
