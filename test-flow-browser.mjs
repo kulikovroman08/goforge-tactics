@@ -25,7 +25,9 @@ try {
     await sim.getByRole("button",{name:"+1 секунда",exact:true}).click();
     assert.equal(await time(),1);
     await sim.getByRole("button",{name:/RUN/}).click();
+    await page.evaluate(()=>{window.savedFlowDetails=document.querySelector("[data-flow-details]");window.savedFlowDetails.scrollTop=100;window.savedFlowScroll=window.savedFlowDetails.scrollTop;window.savedRunButton=document.querySelector("[data-flow-controls] button")});
     await page.waitForFunction(()=>Number(document.querySelector("[data-flow-live] pre").textContent.match(/Время: (\d+)/)[1])>=2);
+    assert.ok(await page.evaluate(()=>window.savedFlowDetails===document.querySelector("[data-flow-details]")&&window.savedRunButton===document.querySelector("[data-flow-controls] button")&&window.savedFlowDetails.scrollTop===window.savedFlowScroll),"live controls and detail scroll preserved");
     await sim.getByRole("button",{name:/Pause/}).click();
     const stopped=await time();
     await page.waitForTimeout(1200);
