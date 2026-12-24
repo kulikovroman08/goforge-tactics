@@ -155,3 +155,9 @@ for(const t of tasks){
  if(t.steps&&c.reviewedDomainReasoning(t).length)assert.equal(c.solutionStages(t).length,t.steps.length,t.id);
 }
 console.log('PASS: all 2526 positions / 528 families route to reviewed explanations');
+
+for(const t of memory.filter(t=>t.templateId==="slice-copy-short")){
+ const frames=c.reviewedMemoryFrames(t);
+ assert.ok(frames[2].state.n>=0,t.id);
+ assert.equal(frames.at(-1).state.n,Number(t.answers[0].split(" ").at(-1)),t.id);
+}

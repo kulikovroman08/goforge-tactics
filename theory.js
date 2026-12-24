@@ -586,7 +586,7 @@ function reviewedAlgorithmDetailFrames(t){
   const count=id==="algo-prefix-count",target=count?Number(code.match(/v==(-?\d+)/)[1]):null,p=Array(s.length+1).fill(0);
   put("p := make([]int,len(s)+1)","make создаёт нулевой слайс из len(s)+1 элементов. p[0]=0 — пустой префикс. p[k] хранит результат для первых k элементов.",{s,p});
   for(let i=0;i<s.length;i++){const v=s[i],add=count?Number(v===target):v;p[i+1]=p[i]+add;put(count?"p[i+1]=p[i];if v=="+target+"{p[i+1]++}":"p[i+1] = p[i]+v",count?`v=${v}. Сначала переносим прежний счётчик. ${v===target?"Значение равно искомому, прибавляем 1.":"Значение отличается, счётчик не меняется."}`:`v=${v} — очередной элемент. Берём накопленную сумму первых ${i} элементов и добавляем v. Записываем в следующую ячейку p.`,{s,p,i,v},`p[${i+1}] = ${p[i]} + ${add} = ${p[i+1]}`);}
-  const [,hi,lo]=code.match(/p\[(\d+)\]-p\[(\d+)\]/).map(Number),result=p[hi]-p[lo];put(`fmt.Println(p[${hi}]-p[${lo}])`,`p[${hi}] описывает первые ${hi} элементов; p[${lo}] — первые ${lo}. Вычитая их, оставляем только диапазон индексов от ${lo} включительно до ${hi} не включительно: ${fmt(s.slice(lo,hi))}.`,{s,p,result:String(result)},`${p[hi]} − ${p[lo]} = ${result}`);break;
+  const [,hi,lo]=code.match(/p\[(\d+)\]-p\[(\d+)\]/).map(Number),result=p[hi]-p[lo];put(`fmt.Println(p[${hi}]-p[${lo}])`,`p[${hi}] хранит результат для диапазона [0,${hi}), а p[${lo}] — для [0,${lo}). Вычитая их, оставляем только диапазон индексов от ${lo} включительно до ${hi} не включительно: ${fmt(s.slice(lo,hi))}.`,{s,p,result:String(result)},`${p[hi]} − ${p[lo]} = ${result}`);break;
  }
  case "algo-bubble-pass":{
   put("i:=0","Один проход сортировки пузырьком сравнивает соседние элементы слева направо. Максимум перемещается вправо, но весь массив может остаться неотсортированным.",{s});
@@ -1072,6 +1072,8 @@ function reviewedMemoryFrames(t){
  case "slice-copy-independent":terminal(`${fmt(row("a"))} ${fmt(row("b"))}`,"make выделил независимое место для b, copy перенёс числа, поэтому запись b[0] не изменяет a.");break;
  case "slice-copy-short":{
   const a=frames[0].rows[0].values,b=frames[1].rows.find(r=>r.name==="b").values,n=Math.min(a.length,b.length);
+  note(0,`Литерал создаёт слайс a, который ссылается на базовый массив с ${a.length} элементами. len(a)=cap(a)=${a.length}.`);
+  frames[2].state={n};frames[3].state={n};
   note(2,`copy(b,a) возвращает min(len(b), len(a)) = min(${b.length},${a.length}) = ${n}. Копирует только существующие элементы. Ёмкость cap не увеличивает число копируемых значений.`,`n = ${n}`);
   terminal(`${fmt(row("b"))} ${n}`,"Длина b остаётся прежней, n хранит количество реально скопированных элементов.");break;
  }
