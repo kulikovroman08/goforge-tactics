@@ -39,6 +39,16 @@ try{
   const trace=page.locator(".task-trace");
   assert.ok(await trace.isVisible(),id);
   assert.ok((await trace.locator(".trace-note").first().innerText()).trim().length>0,id);
+  if(await trace.getByRole("heading",{name:"Как рассуждать в этой задаче"}).isVisible()){
+   assert.equal(await trace.getByText("Переменные и данные исходного кода",{exact:true}).count(),0,id);
+  }
+  if(id==="slice-copy-short-01"){
+   await trace.getByRole("button",{name:"Дальше →",exact:true}).click();
+   await trace.getByRole("button",{name:"Дальше →",exact:true}).click();
+   assert.ok(await trace.getByText("n",{exact:true}).isVisible());
+   await trace.getByRole("button",{name:"← Назад",exact:true}).click();
+   await trace.getByRole("button",{name:"← Назад",exact:true}).click();
+  }
   const frames=await page.evaluate(()=>{const t=byId.get(state.active.id);return taskExplanationFrames(t,steps(t).at(-1)).frames.length});
   assert.ok(frames>=2,id);
   for(let i=1;i<frames;i++)await trace.getByRole("button",{name:"Дальше →",exact:true}).click();
