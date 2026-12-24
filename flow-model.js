@@ -10,6 +10,7 @@ function tick(g,p,s,mode="peak"){
  const targets=(n,types)=>g.edges.filter(e=>e[0]===n.id&&by[e[1]]&&!down(by[e[1]])&&types.includes(by[e[1]].type)).map(e=>by[e[1]]);
  const route=(n,types,k,v,fan=false)=>{if(v<=0)return;const t=targets(n,types);if(!t.length){drop(k,v,true);return}for(const x of t)add(x.id,k,fan?v:v/t.length,n.id)};
  const r=mode==="drain"?0:mode==="peak"?rate.pr:rate.r,w=mode==="drain"?0:mode==="peak"?rate.pw:rate.w;s.offered+=r+w;
+ const previousDone=s.done,previousExcess=s.metrics?.excess||0;
  const client=by.client;if(client&&!down(client)){route(client,["lb","api"],"r",r);route(client,["lb","api"],"w",w)}else{drop("r",r,true);drop("w",w,true)}
  for(const n of g.nodes){if(n.type==="client")continue;const old=q[n.id]||{r:0,w:0,e:0},total=old.r+old.w+old.e,cap=down(n)?0:config(n).cap,ratio=total?Math.min(1,cap/total):0,a={r:old.r*ratio,w:old.w*ratio,e:old.e*ratio};q[n.id]={r:Math.max(0,old.r-a.r),w:Math.max(0,old.w-a.w),e:Math.max(0,old.e-a.e)};
  const processed=a.r+a.w+a.e;
@@ -47,7 +48,9 @@ function tick(g,p,s,mode="peak"){
  }
  for(const [id,v] of Object.entries(next)){q[id]??={r:0,w:0,e:0};for(const k of ["r","w","e"])q[id][k]+=v[k]}
  for(const n of g.nodes){if(n.type==="client")continue;const z=q[n.id]||{r:0,w:0,e:0};const cfg=config(n);let backlog=z.r+z.w+z.e+(s.kafkaPending?.[n.id]||0);const limit=Math.max(1,cfg.limit);const pressure=backlog+(s.blocked[n.id]||0);if(backlog>limit){const excess=backlog-limit;const sum=z.r+z.w+z.e;const drop=Math.min(sum,excess);if(sum>0)for(const k of ["r","w","e"]){const removed=z[k]*drop/sum;z[k]-=removed;if(k==="e")s.eventLost+=removed;else s.requestLost+=removed;}const eventDrop=excess-drop;if(eventDrop>0)s.kafkaPending[n.id]=Math.max(0,s.kafkaPending[n.id]-eventDrop);s.eventLost+=eventDrop;s.lost+=excess;s.rejected+=excess;}s.blocked[n.id]=Math.min(limit,s.blocked[n.id]||0);if(!down(n)&&pressure>=limit){if(n.resources?.protect){if(backlog>limit)log(n.id,"Лимит очереди: лишние операции отклонены, блок остаётся доступен");s.blocked[n.id]=0;}else if(p.cascade){s.failed[n.id]=true;log(n.id,"Критический лимит "+Math.round(limit)+" превышен: учебный отказ. "+(s.blocked[n.id]?"Причина: ожидание зависимостей / заполнение пула.":"Причина: накопление очереди."),"failure");}}stats[n.id].backlog=z.r+z.w+z.e+(s.kafkaPending?.[n.id]||0);stats[n.id].blocked=s.blocked[n.id]||0;stats[n.id].queueDelay=!down(n)&&stats[n.id].cap?stats[n.id].backlog/stats[n.id].cap:null;stats[n.id].failed=!!(n.down||s.failed[n.id]);stats[n.id].arrival=Object.values(next[n.id]||{}).reduce((a,b)=>a+b,0);stats[n.id].util=Math.max(stats[n.id].util,stats[n.id].cap?stats[n.id].arrival/stats[n.id].cap:0)}
- s.stats=stats;s.edges=edges;s.time++;return s
+ let inFlight=0,excess=0,kafkaLag=0,eventInFlight=0;
+ for(const n of g.nodes){if(n.type==="client")continue;const st=stats[n.id],z=q[n.id]||{r:0,w:0,e:0},total=z.r+z.w+z.e,capacity=st.failed?0:st.cap;st.excess=Math.max(0,total-capacity);st.pipeline=Math.min(total,capacity);st.kafkaLag=s.kafkaPending?.[n.id]||0;st.excessDelta=st.excess-(s.stats[n.id]?.excess||0);inFlight+=z.r+z.w;eventInFlight+=z.e;kafkaLag+=st.kafkaLag;excess+=st.excess;}
+ s.metrics={inFlight,eventInFlight,excess,kafkaLag,excessDelta:excess-previousExcess,completedPerTick:s.done-previousDone};s.stats=stats;s.edges=edges;s.time++;return s
 }
 function record(s,id,kind,msg){s.incidents.push({time:s.time,id,kind,msg});if(s.incidents.length>100)s.incidents.shift()}
 function recover(s,id){delete s.failed[id];s.blocked[id]=0;record(s,id,"recovery","Ручное восстановление; накопленные операции сохранены в учебной модели");}
