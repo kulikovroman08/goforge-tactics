@@ -143,8 +143,8 @@ function studyLab(t){
 function interactiveTaskExplanation(t,current){
  const model=taskExplanationFrames(t,current),root=el("section",undefined,"panel task-trace");let step=0;
  const display=v=>v===undefined?"—":v===null?"nil":typeof v==="object"?JSON.stringify(v):String(v);
- function draw(){root.replaceChildren();const f=model.frames[step],prev=model.frames[step-1];root.append(el("h3",model.kind==="state"?"Как работает именно этот код":"Как рассуждать в этой задаче"),el("small",(model.kind==="state"?"Учебная модель состояния · ":"Текстовый разбор; подробная модель ещё не подготовлена · ")+(step+1)+"/"+model.frames.length));
- if(t.code&&model.kind==="state"){const code=el("div",undefined,"trace-code");const lines=t.code.split("\n"),compact=x=>String(x).replace(/\s+/g,"");let match=lines.findIndex(x=>compact(x)===compact(f.code));if(match<0&&f.code?.length>5)match=lines.findIndex(x=>compact(x).includes(compact(f.code)));for(const [i,line] of lines.entries())code.append(el("div",(i+1)+"  "+line,"trace-line"+(i===match?" trace-current":"")));root.append(code);if(match<0)root.append(el("small","Текущее учебное действие: "+f.code));}
+ function draw(){root.replaceChildren();const f=model.frames[step],prev=model.frames[step-1];root.append(el("h3",model.kind==="state"?"Как работает именно этот код":"Как рассуждать в этой задаче"),el("small",(model.kind==="state"?"Учебная модель состояния · ":model.title==="Разбор правила и примера"?"Разбор правила и примера · ":"Текстовый разбор; подробная модель ещё не подготовлена · ")+(step+1)+"/"+model.frames.length));
+ if(t.code&&model.kind==="state"){const code=el("div",undefined,"trace-code");const lines=explanationSource(t).split("\n"),compact=x=>String(x).replace(/\s+/g,"");let match=lines.findIndex(x=>compact(x)===compact(f.code));if(match<0&&f.code?.length>5)match=lines.findIndex(x=>compact(x).includes(compact(f.code)));for(const [i,line] of lines.entries())code.append(el("div",(i+1)+"  "+line,"trace-line"+(i===match?" trace-current":"")));root.append(code);if(match<0)root.append(el("small","Текущее учебное действие: "+f.code));}
  else root.append(el("pre",f.code||""));
  const nav=el("div",undefined,"actions trace-nav"),back=button("← Назад",()=>{step--;draw()}),next=button(step===model.frames.length-1?"С начала":"Дальше →",()=>{step=step===model.frames.length-1?0:step+1;draw()},"primary");back.disabled=step===0;nav.append(back,next);root.append(nav,el("p",f.note||"","trace-note"));
  if(f.calc)root.append(el("pre",f.calc,"trace-calculation"));if(f.changes?.length){root.append(el("small","Что получилось на этом шаге"));for(const change of f.changes)root.append(el("p",change,"trace-calculation"))}const cells=(name,values,old,highlight=[])=>{const group=el("div",undefined,"trace-group");group.append(el("strong",name));const row=el("div",undefined,"trace-cells");for(const [i,v] of values.entries()){const cell=el("div",undefined,"trace-cell"+(old&&display(v)!==display(old[i])?" trace-changed":"")+(highlight.includes(i)?" trace-window":""));cell.append(el("small","["+i+"]"),el("strong",display(v)));row.append(cell)}if(!values.length)row.append(el("small","Пусто"));group.append(row);root.append(group)};
@@ -159,11 +159,10 @@ function solutionPanel(t,current,a){
  const p=panel(),m=studyModule(t);
  p.append(el("h2","Почему такой ответ?"),el("strong","Правильный ответ: "+current.answers[0],"ok"));
  if(t.steps&&a.moves?.length)p.append(el("h3","Все правильные ходы"),el("pre",a.moves.join("\n")));
- if(m)p.append(el("h3","Мини-теория"),el("p",m.rule));
  p.append(interactiveTaskExplanation(t,current));
  const details=el("details");details.append(el("summary","Дополнительные пояснения и теория"));p.append(details);
  details.append(el("h3","Как прийти к ответу"));for(const s of solutionStages(t)){details.append(el("p",s.question));if(s.hint)details.append(el("p","На что смотреть: "+s.hint));details.append(el("strong","Ответ: "+s.answer));if(s.explanation&&s.explanation!==t.explanation)details.append(el("p",s.explanation))}details.append(el("h3","Главное правило"),el("p",t.explanation));
- if(m){details.append(el("h3","Другой пример по теме (не код текущей задачи)"),studyLab(t),el("p","На собеседовании: "+m.interview),el("p","В production: "+m.production))}if(window.GoForgeWriting?.bank[t.topic])p.append(button("Закрепить тему — пишем руками",()=>{window.openWriting(t.topic);go("writing")},"wide"));
+ if(m){details.append(el("h3","Мини-теория"),el("p",m.rule),el("h3","Другой пример по теме (не код текущей задачи)"),studyLab(t),el("p","На собеседовании: "+m.interview),el("p","В production: "+m.production))}if(window.GoForgeWriting?.bank[t.topic])p.append(button("Закрепить тему — пишем руками",()=>{window.openWriting(t.topic);go("writing")},"wide"));
  return p;
 }
 function studyButtons(t,current){
@@ -183,7 +182,7 @@ if(page==="game"){
  if(all.length>1){
    view.append(el("p",t.question),el("small","Ход "+(i+1)+" из "+all.length));
    const moves=a.moves||[];if(moves.length)view.append(el("pre",moves.join("\n"),"ok"));
-   if(t.lab&&i>0)view.append(el("p",all[i-1].explanation,"panel"));
+   if(t.lab&&i>0)view.append(el("p",solutionStages(t)[i-1].explanation,"panel"));
  }
  title(current.question);
  if(!a.solved){const open=button("Разобрать пошагово · подсказка",()=>{if(!studyHelp())return;open.disabled=true;const trace=interactiveTaskExplanation(t,current);open.parentNode.insertBefore(trace,open.nextSibling)},"wide");view.append(open)}

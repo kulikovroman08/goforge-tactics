@@ -118,7 +118,8 @@ function guidedSolution(t){
  return {specific:false,lines:(t.code||"").split("\n").filter(x=>x.trim()).map(code=>({code,note:guidedLine(code)}))};
 }
 function solutionStages(t){
- return (t.steps?.length?t.steps:[t]).map(s=>({question:s.question,answer:s.answers[0],hint:s.hint||t.hint||"",explanation:s.explanation||""}));
+ const specific=REVIEWED_LABS[t.templateId],notes=typeof specific==="function"?specific(t):specific;
+ return (t.steps?.length?t.steps:[t]).map((s,i)=>({question:s.question,answer:s.answers[0],hint:s.hint||t.hint||"",explanation:notes?.[i]||s.explanation||""}));
 }
 
 Object.assign(SOLUTION_LINES,{"ptr-compare":["Создаём x.","Создаём отдельную переменную y.","p хранит адрес x.","q хранит адрес y.","Сравниваем сначала адреса, затем значения по адресам."],"ptr-add":["Создаём число x.","p хранит адрес x; *p обозначает саму переменную x."],"final-ptr-double":["Создаём x.","p хранит адрес x.","q хранит адрес переменной p.","Два разыменования ведут к x; прибавляем к нему число.","Оба выражения читают x."],"final-ptr-swap":["Создаём два числа.","p и q хранят разные адреса.","Сначала вычисляются оба правых значения, затем адреса меняются местами.","p теперь указывает на y; изменяем y.","Печатаем x и y."]});
@@ -290,7 +291,11 @@ function algorithmFrames(t){
 
 // Use the already tested teaching models; never label a generic example a trace.
 function taskExplanationFrames(t,current){
- const models=[["Дополнительная модель",()=>extraTaskFrames(t)],["Указатели",()=>pointerTrace(t)],["Слайсы",()=>sliceTaskFrames(t)],["Данные",()=>mapStructFrames(t)],["Циклы и функции",()=>loopFunctionFrames(t)],["Алгоритм",()=>algorithmFrames(t)]];
+ const reviewed=reviewedAlgorithmReasoning(t);
+ const reviewedDomain=reviewedDomainReasoning(t);
+ if(reviewedDomain.length)return {kind:"reasoning",title:"Разбор правила и примера",frames:reviewedDomain};
+ if(reviewed.length)return {kind:"reasoning",title:"Разбор правила и примера",frames:reviewed};
+ const models=[["Проверенный пошаговый разбор",()=>reviewedCodeReviewFrames(t)],["Проверенный пошаговый разбор",()=>reviewedConcurrencyFrames(t)],["Проверенный пошаговый разбор",()=>reviewedMemoryFrames(t)],["Проверенный пошаговый разбор",()=>reviewedGoFrames(t)],["Проверенный пошаговый разбор",()=>reviewedDeferFrames(t)],["Проверенный пошаговый разбор",()=>reviewedAlgorithmFrames(t)],["Проверенный пошаговый разбор",()=>reviewedAlgorithmDetailFrames(t)],["Дополнительная модель",()=>extraTaskFrames(t)],["Указатели",()=>pointerTrace(t)],["Слайсы",()=>sliceTaskFrames(t)],["Данные",()=>mapStructFrames(t)],["Циклы и функции",()=>loopFunctionFrames(t)],["Алгоритм",()=>algorithmFrames(t)]];
  for(const [kind,fn] of models){try{const frames=fn();if(frames.length)return {kind:"state",title:kind,frames:frames.map((f,i)=>explainTeachingTransition(t,labelTeachingState(t,explainMemoryFrame(t,f,i)),i?labelTeachingState(t,frames[i-1]):null))};}catch(e){/* unsupported shape: use clearly labeled explanation below */}}
  if(t.steps?.length)return {kind:"reasoning",title:"Разбор шагов задачи",frames:t.steps.map(s=>({code:s.question,note:s.explanation||t.explanation,state:{ "Ответ":s.answers[0],"Подсказка":s.hint||t.hint||""}}))};
  const guide=guidedSolution(t);
@@ -337,8 +342,11 @@ function extraTaskFrames(t){
  return [];
 }
 
+// Only shown after the learner completes the position. Assembled steps are
+// part of the actual solution, so their identifiers are real source variables.
+function explanationSource(t){return [t.code||"",...(t.steps||[]).map(s=>s.answers[0])].filter(Boolean).join("\n")}
 function labelTeachingState(t,f){
- const identifiers=new Set((t.code||"").replace(/"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|\/\/[^\n]*/g,"").match(/[\p{L}_][\p{L}\p{N}_]*/gu)||[]);
+ const identifiers=new Set(explanationSource(t).replace(/"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|\/\/[^\n]*/g,"").match(/[\p{L}_][\p{L}\p{N}_]*/gu)||[]);
  const state={},derived={};
  const names={l:"Левая граница (условное обозначение)",r:"Правая граница (условное обозначение)",m:"Индекс середины",ans:"Результат поиска",buffer:"Содержимое буфера канала",closed:"Канал закрыт?",cap:"Ёмкость",len:"Длина",stack:"Стек отложенных вызовов",output:"Вывод программы",result:"Результат вычисления",type:"Динамический тип",value:"Значение",byteLen:"Число байтов",runeLen:"Число кодовых точек",counts:"Таблица частот",min:"Минимальное значение",q:"Частное / значение в модели",remainder:"Остаток",deferred:"Отложенный вызов",main:"Главная горутина",worker:"Рабочая горутина",byte:"Байт",symbol:"Символ"};
  for(const [k,v] of Object.entries(f.state||{})){if(identifiers.has(k)&&!["len","cap","type","byte"].includes(k))state[k]=v;else derived[names[k]||("Учебное обозначение: "+k)]=v;}
@@ -357,3 +365,1276 @@ function explainTeachingTransition(t,f,prev){
 
 const auditedMemoryNotes={"array-copy":["Массив — значение фиксированной длины: каждый элемент хранится в самом массиве.","t := s копирует все элементы s в независимый массив t. Это не ссылка.","t[0] — первая ячейка t. Присваивание меняет её, но не первую ячейку s.","fmt.Println(s) читает исходный массив, поэтому изменение t в вывод не попадает."],"slice-copy-independent":["Литерал создаёт слайс a, который ссылается на массив с указанными числами.","make([]int, len(a)) создаёт другой массив. Его доступные элементы первоначально равны 0.","copy(b, a) читает элементы a и записывает их в b. Для int копируются числа, не адреса.","b[0] — первая ячейка отдельного массива. Изменение не затрагивает a."],"slice-grow":["Литерал слайса создаёт массив без дополнительной ёмкости: len равен cap.","append добавляет элемент за последним индексом. Свободной ёмкости нет, поэтому нужен новый массив, куда копируются старые элементы.","t[0] меняет первую ячейку нового массива. s по-прежнему указывает на старый.","fmt.Println(s) печатает первоначальные числа: новый массив через t не изменяет старый."],"map-alias":["Создаём одну таблицу ключ → значение. M — условное имя этой общей таблицы, а не переменная Go.","b := a копирует значение map, но не создаёт вторую таблицу. a и b обращаются к одним данным.","b[\"x\"] записывает значение по ключу x в общую таблицу. Поэтому чтение a[\"x\"] и b[\"x\"] возвращает одно число."],"go-clear-map":["Создаём таблицу с двумя ключами. M — условное имя таблицы, не переменная из кода.","q := m не копирует записи в отдельную таблицу: обе переменные обращаются к общим данным.","clear(q) удаляет все ключи из общей таблицы. Обе map остаются ненулевыми, но len каждой равен 0."],"struct-copy-slice":["Структура a содержит поле IDs. Поле хранит заголовок слайса, который ссылается на массив (условно A).","b := a копирует поля структуры. Заголовок слайса скопирован, но сами элементы массива не скопированы.","b.IDs[0] меняет первую ячейку общего массива. Оба заголовка позволяют прочитать изменённое число."],"go-struct-array-copy":["Поле A — массив фиксированной длины, его элементы входят в значение структуры x.","y := x копирует всю структуру вместе с элементами массива A.","y.A[0] записывает число в первый элемент массива внутри y. Массив внутри x независим, поэтому он не меняется."],"go-struct-pointer-copy":["Создаём переменную x, содержащую число.","u.P содержит адрес x: &x означает взять адрес, а не скопировать число.","v := u копирует поле P, то есть адрес x. Обе структуры теперь содержат один и тот же адрес.","*v.P означает перейти по адресу в поле P и записать число в x. Чтение *u.P обращается к той же переменной."],"ptr-local-reassign":["Создаём две отдельные переменные x и y, каждая хранит собственное число.","f(&x) передаёт адрес x в локальный параметр p. Передаётся копия адреса, а не сама переменная x.","p = &y присваивает локальному указателю адрес y. Это не изменяет ни x, ни y.","*p означает число по текущему адресу p. Поскольку p указывает на y, += прибавляет число именно к y.","После возврата локальный параметр p исчезает. Печатаются x и y, причём изменился только y."],"map-struct-value-copy":["По ключу 1 хранится значение структуры S, не указатель.","s := m[1] копирует значение структуры из map в отдельную переменную s.","s.N меняет поле локальной копии. Чтобы обновить значение в map, нужно явно выполнить m[1] = s."],"map-pointer-field":["По ключу 1 хранится указатель на объект S. Объект показан отдельно в учебной модели.","s := m[1] копирует указатель, а не объект. Теперь оба адреса ведут к одному объекту.","s.N автоматически разыменовывает указатель и меняет поле общего объекта. m[1].N читает то же поле."],"final-struct-embed":["Item содержит встроенную структуру Base и собственное поле N. Это два отдельных поля в памяти.","x.N обращается к собственному полю Item; x.Base.N явно выбирает поле встроенной структуры. Одно поле не заменяет другое."]};
 function explainMemoryFrame(t,f,i){const note=auditedMemoryNotes[t.templateId]?.[i];return note?{...f,note}:f}
+
+// Reviewed explanations: use the actual values and identifiers from each position.
+// Each frame describes either a real operation or an explicitly named calculation.
+function reviewedAlgorithmFrames(t){
+ const code=t.code||"",id=t.templateId;
+ const arrays=[...code.matchAll(/\[\]int\{([^}]+)\}/g)].map(m=>m[1].split(",").map(Number));
+ let s=arrays[0], frames=[];
+ const put=(code,note,state,calc="")=>frames.push({code,note,state:JSON.parse(JSON.stringify(state)),calc});
+ const fmt=a=>"["+a.join(" ")+"]";
+ switch(id){
+ case "algo-insertion-step":{
+  if(!s||s.length<3)return [];
+  const key=s[2];let j=1;
+  put("key:=s[2]",`Первые два элемента уже отсортированы. Элемент с индексом 2 нужно поместить между ними или рядом с ними. Сохраняем число ${key} отдельно в key, чтобы не потерять его при перезаписи ячеек.`,{s,key},`s[2] = ${key}`);
+  put("j:=1","j — индекс последнего элемента отсортированного префикса. Начинаем сравнивать справа, с ячейки 1.",{s,key,j});
+  while(j>=0){
+   const value=s[j], move=value>key;
+   put("for j>=0 && s[j]>key",`j = ${j} неотрицателен, поэтому можно прочитать s[${j}] = ${value}. Сравниваем с сохранённым key = ${key}. ${move?"Элемент больше ключа: освободим место сдвигом вправо.":"Элемент не больше ключа: сдвиги больше не нужны."}`,{s,key,j},`${j} >= 0 && ${value} > ${key} = ${move}`);
+   if(!move)break;
+   s[j+1]=value;
+   put("s[j+1]=s[j]",`Копируем ${value} из ячейки ${j} в ячейку ${j+1}. Два одинаковых числа временно допустимы: число ${key} хранится отдельно в key.`,{s,key,j},`s[${j+1}] = s[${j}] = ${value}`);
+   j--;
+   put("j--",`Переходим к предыдущей ячейке: j уменьшается на 1 и становится ${j}.`,{s,key,j});
+  }
+  if(j<0)put("for j>=0 && s[j]>key","j отрицателен. Левая часть && ложна, поэтому правая часть не вычисляется. Мы не обращаемся к s[-1]; цикл завершён.",{s,key,j},`${j} >= 0 = false`);
+  s[j+1]=key;
+  put("s[j+1]=key",`j указывает на последний подходящий элемент слева; вставлять нужно сразу после него. Записываем сохранённый ключ ${key} в ячейку ${j+1}.`,{s,key,j},`${j} + 1 = ${j+1}`);
+  put("fmt.Println(s)","Выводим слайс после вставки. Это один шаг сортировки вставками, а не произвольное перемещение всех элементов.",{s,result:fmt(s)},fmt(s));
+  break;
+ }
+ case "algo-stack-pop":{
+  const v=s.at(-1),i=s.length-1;
+  put(code.split("\n")[0],"Стек — условное название слайса: последним добавленный элемент извлекается первым (LIFO).",{s});
+  put("v := s[len(s)-1]",`len(s) = ${s.length}; последний индекс равен ${i}. Сохраняем число ${v} в v.`,{s,v},`${s.length} − 1 = ${i}; s[${i}] = ${v}`);
+  s=s.slice(0,-1);
+  put("s = s[:len(s)-1]","Двоеточие задаёт полуоткрытый диапазон от индекса 0 до последнего индекса, не включая его. Меняется длина слайса; это не удаление ячейки из памяти.",{s,v},`len(s) = ${s.length}`);
+  put("fmt.Println(v, len(s))","Печатаем сохранённое число и количество оставшихся элементов.",{s,v,result:`${v} ${s.length}`});break;
+ }
+ case "algo-queue-pop":{
+  let q=s;const v=q[0];
+  put(code.split("\n")[0],"Очередь FIFO: первым извлекается первый элемент слайса.",{q});
+  put("v := q[0]",`Читаем первый элемент (индекс 0) и сохраняем ${v} отдельно, не удаляя его пока.`,{q,v});
+  q=q.slice(1);
+  put("q = q[1:]","Срез с индексом 1 до конца пропускает прежний первый элемент. Новый q начинается со следующей ячейки общего массива; элементы не копируются и физически не стираются.",{q,v},`q[0] = ${q[0]}; len(q) = ${q.length}`);
+  put("fmt.Println(v, q[0], len(q))","Выводим извлечённое число, новый первый элемент и новую длину.",{q,v,result:`${v} ${q[0]} ${q.length}`});break;
+ }
+ case "algo-dedup":{
+  let w=1;
+  put("w:=1","Слайс отсортирован, поэтому равные числа стоят рядом. Первый элемент уже принят. w — индекс следующей свободной позиции в префиксе уникальных элементов.",{s,w});
+  for(let r=1;r<s.length;r++){
+   const v=s[r],last=s[w-1],different=v!==last;
+   put("if s[r]!=s[w-1]",`r — индекс проверяемого элемента; w-1 — индекс последнего принятого числа. ${different?"Числа различаются, сохраняем новое.":"Числа равны, пропускаем дубликат; w остаётся прежним."}`,{s,w,r},`s[${r}] = ${v}; s[${w-1}] = ${last}; ${v} != ${last} = ${different}`);
+   if(different){const pos=w;s[w++]=v;put("s[w]=s[r]; w++",`Записываем ${v} в ячейку ${pos}, затем увеличиваем w до ${w}. Исходный слайс пока имеет прежнюю длину.`,{s,w,r});}
+  }
+  put("fmt.Println(s[:w], w)",`Берём только первые ${w} элементов. Остаток массива не участвует в результате.`,{s,w,result:`${fmt(s.slice(0,w))} ${w}`});break;
+ }
+ case "algo-move-zero":{
+  let w=0;
+  put("w:=0","w — следующая позиция для ненулевого элемента. r в цикле будет индексом очередного элемента, v — его значением.",{s,w});
+  for(let r=0;r<s.length;r++){
+   const v=s[r];
+   put("if v!=0",v===0?"Значение равно нулю: ветка пропущена, w не меняется.":"Ненулевое значение: перемещаем его на позицию w.",{s,w,r,v},`${v} != 0 = ${v!==0}`);
+   if(v!==0){const pos=w,old=s[w];[s[w],s[r]]=[s[r],s[w]];w++;put("s[w],s[r]=s[r],s[w]; w++",`До записи читаем оба значения: ${v} и ${old}. Меняем ячейки ${pos} и ${r} (они могут совпадать), затем увеличиваем w.`,{s,w,r,v});}
+  }
+  put("fmt.Println(s)","Все ненулевые элементы стоят слева в прежнем относительном порядке, нули — справа.",{s,result:fmt(s)});break;
+ }
+ case "algo-frequency":{
+  const m={};
+  put("m:=map[int]int{}","Создаём пустую map: ключ — число из s, значение — сколько раз оно встретилось.",{s,m});
+  for(const v of s){const prev=m[v]||0;m[v]=prev+1;put("m[v]++",`v = ${v}. Чтение отсутствующего ключа int даёт 0. Оператор ++ увеличивает старое значение на 1 и записывает его обратно.`,{s,m,v},`m[${v}] = ${prev} + 1 = ${m[v]}`);}
+  const key=Number(code.match(/fmt\.Println\(m\[(-?\d+)\]/)[1]);put("fmt.Println(m["+key+"],len(m))","Первое число — частота указанного ключа, второе — количество разных ключей, а не количество всех элементов.",{s,m,result:`${m[key]||0} ${Object.keys(m).length}`});break;
+ }
+ case "algo-min-index":{
+  let k=0;
+  put("k:=0",`k — индекс лучшего кандидата на минимум. Начинаем с первого элемента s[0] = ${s[0]}.`,{s,k});
+  for(let i=1;i<s.length;i++){const old=k,less=s[i]<s[k];if(less)k=i;put("if s[i]<s[k]{k=i}",less?`Нашли меньшее число, заменяем индекс k на ${i}.`:"Условие ложно: индекс k не меняется. При равенстве сохраняется первое вхождение.",{s,k,i},`${s[i]} < ${s[old]} = ${less}`);}
+  put("fmt.Println(k,s[k])","Печатаем индекс первого минимального элемента и значение по этому индексу.",{s,k,result:`${k} ${s[k]}`});break;
+ }
+ case "algo-palindrome":{
+  let ok=true;put("ok:=true","Предполагаем, что последовательность читается одинаково с обеих сторон. Ищем несовпадающую пару.",{s,ok});
+  for(let l=0,r=s.length-1;l<r;l++,r--){const diff=s[l]!==s[r];if(diff)ok=false;put("if s[l]!=s[r]{ok=false;break}",diff?"Элементы различаются — это не палиндром. Ставим ok=false и выходим из цикла.":"Элементы равны — двигаем левую и правую границы к центру.",{s,l,r,ok},`${s[l]} != ${s[r]} = ${diff}`);if(diff)break;}
+  put("fmt.Println(ok,len(s))","Когда границы сошлись или найдена несовпадающая пара, печатаем результат проверки и длину.",{s,ok,result:`${ok} ${s.length}`});break;
+ }
+ case "algo-set-intersection":{
+  const a={},b=s;for(const m of code.matchAll(/(-?\d+):true/g))a[Number(m[1])]=true;
+  let c=0;put("c:=0","Map a хранит значения, входящие в первый набор. Слайс b перебираем последовательно. c — число совпадений.",{a,b,c});
+  for(const v of b){const hit=!!a[v];if(hit)c++;put("if a[v]{c++}",hit?"Ключ есть и его значение true. Увеличиваем c.":"Ключа нет; чтение bool даёт false. Не увеличиваем c.",{a,b,c,v},`a[${v}] = ${hit}`);}
+  put("fmt.Println(c)","Печатаем число элементов b, присутствующих в a. Если бы в b были повторы, они считались бы отдельно.",{a,b,c,result:String(c)});break;
+ }
+ case "final-algo-max-subarray":{
+  let cur=s[0],best=cur;
+  put("cur,best:=s[0],s[0]","cur — максимальная сумма непустого непрерывного отрезка, заканчивающегося текущим элементом; best — лучший результат среди просмотренных отрезков.",{s,cur,best});
+  for(const v of s.slice(1)){const prev=cur,reset=cur<0;cur=reset?v:cur+v;put("if cur<0{cur=v}else{cur+=v}",reset?"Предыдущая сумма отрицательна: она только ухудшила бы новый отрезок, начинаем с v.":"Предыдущая сумма неотрицательна: выгодно присоединить следующий элемент.",{s,v,cur,best},reset?`${prev} < 0; cur = ${v}`:`cur = ${prev} + ${v} = ${cur}`);const old=best;if(cur>best)best=cur;put("if cur>best{best=cur}",`Сравниваем сумму текущего отрезка с ранее лучшей. ${best!==old?"Обновляем best.":"best остаётся прежним."}`,{s,v,cur,best},`${cur} > ${old} = ${cur>old}`);}
+  put("fmt.Println(best)","Печатаем максимальную сумму, а не длину отрезка и не сумму всего слайса.",{s,cur,best,result:String(best)});break;
+ }
+ case "final-algo-brackets":{
+  const string=Array.from(code.matchAll(/"([^"]*)"/g),m=>m[1]).join("");let balance=0;
+  put("balance:=0","balance — разность числа открывающих и закрывающих скобок в уже просмотренной части строки.",{s:string,balance});
+  for(const v of string){const old=balance;balance+=v==="("?1:-1;put("if v=='(' {balance++}else{balance--}",v==="("?"Открывающая скобка добавляет 1.":"Закрывающая скобка вычитает 1.",{s:string,v,balance},`${old} ${v==="(" ? "+" : "−"} 1 = ${balance}`);}
+  put("fmt.Println(balance,len(s))","Печатаем итоговый баланс и длину строки. Нулевой баланс сам по себе ещё не доказывает правильную вложенность: для полной проверки нужно исключить отрицательный баланс на любом префиксе.",{s:string,balance,result:`${balance} ${string.length}`});break;
+ }
+ }
+ return frames;
+}
+
+// A conceptual calculation is not an execution trace. Use the actual numerical
+// variant when available, otherwise clearly introduce a tiny illustrative example.
+function reviewedAlgorithmReasoning(t){
+ const q=t.question||"", id=t.templateId, num=(q.match(/\d+/g)||[]).map(Number);
+ const generated=(t.id||"").includes("-gen-");
+ const frame=(code,note,calc="")=>({code,note,calc,state:{}});
+ const f=(rule,walk,why,calc="")=>[frame("Правило",rule),frame("Пример и ход решения",walk,calc),frame("Итог",why)];
+ switch(id){
+ case "complex-nested-full":{
+  const n=generated?num[0]:3;
+  return f("Внутренний цикл выполняется полностью при каждом проходе внешнего. Если в теле одна операция, считаем число вызовов work().",`При n = ${n} внешний цикл проходит ${n} раз. На каждом проходе внутренний цикл снова делает ${n} вызовов.`,generated?`Получаем ${n*n} вызовов.`:"При увеличении n вдвое работы становится примерно в 4 раза больше: O(n²).",`${n} × ${n} = ${n*n}`);
+ }
+ case "complex-sequential":{
+  const [n,m]=generated?num:[3,2];
+  return f("Циклы выполняются последовательно, а не один внутри другого.",`Первый делает ${n} операций, второй после него — ${m}. Ни один не повторяется за каждую операцию другого.`,generated?`Всего ${n+m} операций.`:"Время O(n+m); произведение n×m было бы у вложенных циклов.",`${n} + ${m} = ${n+m}`);
+ }
+ case "complex-halving":{
+  const n=generated?num[0]:16;const trail=[n];while(trail.at(-1)>1)trail.push(Math.floor(trail.at(-1)/2));
+  return f("Деление положительного целого числа на 2 сокращает оставшуюся величину примерно вдвое.",`Начинаем с ${n}; каждый переход — одна итерация. Когда значение стало 1, больше итераций нет.`,generated?`Число переходов равно ${trail.length-1}.`:"При удвоении исходного n требуется примерно один дополнительный шаг: O(log n).",trail.join(" → "));
+ }
+ case "complex-triangle":{
+  const n=generated?num[0]:4;const seq=Array.from({length:n},(_,i)=>i);
+  return f("Внешний индекс i начинается с 0. На проходе i внутренний цикл j < i выполняется i раз.",`При n=${n} число вызовов на проходах: ${seq.join(", ")}. Складываем, а не умножаем одинаковые длины.`,generated?`Всего ${n*(n-1)/2} вызовов.`:"Сумма n(n−1)/2 растёт квадратично: O(n²).",`${seq.join(" + ")} = ${n*(n-1)/2}`);
+ }
+ case "complex-two-pointers-linear":{
+  const n=generated?num[0]:4;
+  return f("«Указатели» здесь — обычные индексы, не адреса Go. Каждый только увеличивается и никогда не возвращается назад.",`Первый сдвигается максимум ${n} раз, второй — тоже ${n}. Даже если один шаг расположен во вложенном цикле, общий счётчик перемещений ограничен суммой.`,generated?`Верхняя граница ${2*n} перемещений.`:"2n растёт линейно, поэтому O(n).",`${n} + ${n} ≤ ${2*n}`);
+ }
+ case "complex-sort-search":return f("Сортировка сначала упорядочивает массив; только потом выполняется один бинарный поиск.", "Для n=8: оценка работы сортировки 8×log₂8=24 условных операций, поиска — log₂8=3. Это иллюстрация порядка роста, не точное число сравнений.", "Суммарная сложность O(n log n + log n) = O(n log n): доминирует сортировка.");
+ case "complex-linear-space":{
+  const n=generated?num[0]:3;
+  return f("Пространственная сложность здесь измеряет дополнительную память, используемую map, а не время выполнения.",`На один ключ нужна одна запись. При ${n} разных ключах есть ${n} записей, при удвоении — ${2*n}.`,generated?`Требуется ${2*n} записей.`:"Число записей пропорционально n. При ограниченном размере одной записи это O(n) дополнительной памяти.",`2 × ${n} = ${2*n}`);
+ }
+ case "complex-recursion-stack":{
+  const n=generated?num.at(-1):3;
+  return f("Вызов функции хранит своё состояние на стеке до тех пор, пока вложенный вызов не вернётся. Здесь оптимизация хвостовой рекурсии не предполагается.",`f(${n}) вызывает f(${n-1}), далее до f(0). В момент достижения f(0) все предыдущие вызовы ещё активны.`,generated?`Включая f(0), активных вызовов ${n+1}.`:"Число активных вызовов равно n+1, поэтому глубина стека растёт линейно: O(n).",`${n} + 1 = ${n+1}`);
+ }
+ case "complex-bfs-shortest":{
+  const n=generated?num[0]:3;
+  return f("BFS — поиск в ширину. Сначала помещаем старт в очередь со слоем 0. Из очереди всегда извлекаем наиболее рано добавленную вершину.",`Соседи старта имеют расстояние 1; их ещё не посещённые соседи — расстояние 2, и так далее. Цель на слое ${n} означает путь из ${n} рёбер.`,generated?`Кратчайшее расстояние = ${n} рёбер.`:"В невзвешенном графе BFS находит кратчайший путь по числу рёбер; обычный DFS не гарантирует этого.");
+ }
+ case "complex-graph-visited":return f("В графе ребро может вести обратно к уже просмотренной вершине.", "Например, A→B и B→A. Без visited обход может бесконечно ставить A и B в очередь. С visited отмечаем A сразу при постановке, затем B; обратное ребро B→A игнорируем.", "Каждая вершина добавляется в очередь не более одного раза, поэтому не повторяем работу и не зацикливаемся.");
+ case "complex-heap-topk":{
+  const k=generated?num[0]:3,n=generated?num[1]:5;
+  return f("Min-heap — куча (структура данных), в которой минимальный элемент стоит в корне. Для top-k храним только k лучших кандидатов.",`Для иллюстрации top-3: после 9, 4, 7 корень равен 4. Приходит 6 > 4: заменяем минимум на 6; остаются 6, 9, 7. Приходит 2 < 6: отбрасываем. Не нужно хранить весь поток.`,generated?`В этой задаче k = ${k}, n = ${n}. После заполнения каждый кандидат либо отбрасывается, либо заменяет минимум. Максимум ${k} элементов.`:"Память O(k); проверка минимума O(1), замена с восстановлением кучи O(log k). Heap не обязан быть полностью отсортирован.");
+ }
+ case "complex-dijkstra":{
+  if(generated){const [a,b,d]=num;return f("Вес — цена прохождения ребра. В обычной Дейкстре веса неотрицательны; обработка ближайшей вершины не будет отменена отрицательным ребром.",`Сравниваем два пути: прямой A→C стоит ${d}; путь A→B→C стоит ${a}+${b}.`,`Меньшая стоимость ${Math.min(a+b,d)}.`,`${a} + ${b} = ${a+b}; min(${a+b}, ${d}) = ${Math.min(a+b,d)}`)}
+  return f("Обычная Дейкстра фиксирует вершину с минимальным известным расстоянием.", "Если все веса ≥0, продолжение пути не может сделать эту вершину ближе. При отрицательном ребре уже зафиксированное расстояние может позднее уменьшиться.", "Правильное условие — неотрицательные веса. Для отрицательных рёбер нужны другие алгоритмы при соответствующих ограничениях.");
+ }
+ case "complex-monotonic":{
+  const n=generated?num[0]:5;
+  return f("Предикат P(x) — вопрос, на который для каждого x можно ответить true или false. Монотонность означает, что после перехода false→true обратного перехода нет.",`Например, P(x) = x >= ${n}. При x=${n-1} ответ false; при x=${n} true; все большие x тоже true.`,generated?`Первый true находится в ${n}.`:"Бинарный поиск исключает половину диапазона именно из-за такой монотонности.");
+ }
+ case "complex-sliding-negative":return f("Правило движения окна должно гарантировать, что мы не пропускаем возможное решение. Для неотрицательных чисел удаление элемента не увеличивает сумму.", "При отрицательных это неверно. Например, окно [-4, 7] имеет сумму 3; удалив слева -4, получаем 7, то есть сумма выросла.", "Условие sum > target не обосновывает обычное сужение окна на произвольных отрицательных числах. Нужен другой инвариант или иной алгоритм.");
+ case "complex-stable-sort":{
+  const high=generated?num[0]:2,low=generated?num[1]:1;
+  return f("Стабильная сортировка сохраняет относительный порядок элементов с одинаковым ключом, но может перемещать группы разных ключей.",`Исходный порядок: A:${high}, B:${low}, C:${high}, D:${low}. Ключ ${low} меньше ${high}: группа B,D идёт первой. Внутри каждой группы исходный порядок сохраняется.`,"Порядок B D A C. Стабильность означает B перед D и A перед C, а не сохранение исходных индексов всех элементов.");
+ }
+ default:return [];
+ }
+}
+
+function reviewedAlgorithmDetailFrames(t){
+ const code=t.code||"",id=t.templateId, arrays=[...code.matchAll(/\[\]int\{([^}]+)\}/g)].map(m=>m[1].split(",").map(Number));
+ let s=arrays[0], frames=[];const fmt=a=>"["+a.join(" ")+"]";
+ const put=(code,note,state,calc="")=>frames.push({code,note,state:JSON.parse(JSON.stringify(state)),calc});
+ switch(id){
+ case "swap":case "combo-reverse":case "algo-reverse-loop": {
+  const short=id==="algo-reverse-loop",single=id==="swap",n=s.length;let left=0,right=n-1;
+  const L=short?"l":"left",R=short?"r":"right",A=short?"s":"nums",state=()=>({[A]:s,[L]:left,[R]:right});
+  put(`${L},${R}:=0,len(${A})-1`,`Это индексы, не числа из массива: первая позиция 0, последняя len-1 = ${right}. ${single?"Меняем только крайние элементы.":"Цель — развернуть весь слайс."}`,state());
+  while(left<right){
+   if(!single)put(`${L}<${R}`,`Границы ещё не встретились. ${left} < ${right}, значит есть пара для обмена.`,state());
+   const a=s[left],b=s[right];[s[left],s[right]]=[b,a];
+   put(`${A}[${L}],${A}[${R}] = ${A}[${R}],${A}[${L}]`,`Сначала читаются обе правые части: ${b} и ${a}. Затем Go записывает их соответственно в ячейки ${left} и ${right}; временная переменная не нужна.`,state());
+   if(single)break;
+   left++;right--;
+   put(short?"l,r=l+1,r-1":"left++; right--",`Крайние элементы уже на своих местах. Сдвигаем индексы внутрь: ${left}, ${right}.`,state());
+  }
+  if(!single)put(`${L}<${R}`,`Условие стало ложным: ${left} < ${right}. При нечётной длине центральный элемент не требует обмена.`,state());
+  put(single?"Результат обмена":"Результат разворота",single?"Средние элементы не изменились.":"Слайс полностью развёрнут на месте, без копии массива.",{...state(),result:fmt(s)},fmt(s));break;
+ }
+ case "two-pointers":{
+  let left=Number(code.match(/left := (\d+)/)[1]),right=Number(code.match(/right := (\d+)/)[1]);put("left; right","Это позиции, а не указатели на память. Для движения навстречу друг другу левую увеличиваем, правую уменьшаем.",{left,right});
+  const oldLeft=left,oldRight=right;left++;right--;put("left++; right--","++ добавляет единицу, -- вычитает единицу. Расстояние между позициями уменьшается на 2.",{left,right,result:`${left} ${right}`},`${oldLeft}+1=${left}; ${oldRight}-1=${right}`);break;
+ }
+ case "algo-binary-found":case "algo-binary-missing":case "algo-lower-bound":case "combo-binary-search":{
+  const lower=id==="algo-lower-bound",combo=id==="combo-binary-search",A=combo?"nums":"s",L=combo?"left":"l",R=combo?"right":"r",M=combo?"mid":"m";
+  const target=Number(code.match(lower?/s\[m\]\s*<\s*(-?\d+)/:/target\s*:=\s*(-?\d+)/)[1]);
+  let l=0,r=s.length-(lower?0:1),ans=-1;
+  const state=(m)=>({[A]:s,[L]:l,[R]:r,...(!lower?{target,ans}:{}),...(m!==undefined?{[M]:m}:{})});
+  put(`${L},${R}:=0,len(${A})${lower?"":"-1"}`,lower?"Ищем первый индекс, где элемент не меньше заданного числа. Правая граница — позиция после последней ячейки; это допустимый результат, но не индекс для чтения.":"Ищем точное совпадение в отсортированном слайсе. Обе границы входят. ans=-1 означает, что пока совпадения нет.",state());
+  while(lower?l<r:l<=r){
+   const m=l+Math.floor((r-l)/2),v=s[m];
+   put(`${M}:=${L}+(${R}-${L})/2`,`Средний индекс вычисляем целочисленным делением: дробная часть отбрасывается. Читаем ${A}[${m}] = ${v}.`,state(m),`${l} + (${r} − ${l})/2 = ${m}`);
+   if(!lower&&v===target){ans=m;put(`ans=${M}; break`,`Число ${v} равно target=${target}. Сохраняем именно индекс ${m}, а не само число. break выходит из цикла.`,state(m));break;}
+   if(v<target){l=m+1;put(`${L}=${M}+1`,`Число ${v} меньше ${target}. Из-за сортировки все элементы слева также слишком малы; исключаем и их, и середину. Новый левый индекс ${l}.`,state(m),`${v} < ${target} = true`);}
+   else{r=lower?m:m-1;put(`${R}=${M}${lower?"":"-1"}`,lower?`Число ${v} подходит (≥${target}), но раньше может быть ещё одно подходящее. Оставляем середину как возможную границу.`:`Число ${v} больше ${target}. Из-за сортировки середина и всё справа слишком велики; уменьшаем правую границу.`,state(m),`${v} < ${target} = false`);}
+  }
+  const result=lower?l:ans;
+  put(lower?"fmt.Println(l)":combo?"Результат ans":"fmt.Println(ans)",lower?`Границы встретились на позиции ${l}. Все левее меньше цели, а начиная с этой позиции — не меньше (или элементов не осталось).`:ans<0?`Левая граница ${l} больше правой ${r}; диапазон пуст. ans не изменился: совпадения нет.`:`Найден индекс ${ans}; цикл завершён через break.`,{...state(),result:String(result)});break;
+ }
+ case "algo-two-sum-map":{
+  const target=Number(code.match(/target\s*:=\s*(-?\d+)/)[1]);const seen={};
+  put("seen := map[int]int{}","Ключ — уже увиденное число, значение — его индекс. Для текущего v ищем число target-v, с которым сумма равна target.",{s,target,seen});
+  for(let i=0;i<s.length;i++){const v=s[i],need=target-v,ok=Object.hasOwn(seen,need);
+   put("if j, ok := seen[target-v]; ok",`Вычисляем недостающее число: ${target} − ${v} = ${need}. ${ok?"Ключ найден, ok=true.":"Такого ключа пока нет, ok=false."} Проверка ok нужна, потому что индекс 0 тоже допустим.`,{s,target,seen,i,v,ok,...(ok?{j:seen[need]}:{})},`${target} - ${v} = ${need}`);
+   if(ok){put("fmt.Println(j, i); break",`Ранее встретили ${need} на индексе ${seen[need]}, текущее число ${v} на индексе ${i}. Их сумма равна target. Печатаем два различных индекса и заканчиваем поиск.`,{s,target,seen,i,j:seen[need],result:`${seen[need]} ${i}`});break;}
+   seen[v]=i;put("seen[v] = i",`Запоминаем число ${v} и индекс ${i} только после поиска, чтобы не использовать тот же элемент дважды.`,{s,target,seen,i,v});
+  }break;
+ }
+ case "algo-prefix-sum":case "algo-prefix-count":{
+  const count=id==="algo-prefix-count",target=count?Number(code.match(/v==(-?\d+)/)[1]):null,p=Array(s.length+1).fill(0);
+  put("p := make([]int,len(s)+1)","make создаёт нулевой слайс из len(s)+1 элементов. p[0]=0 — пустой префикс. p[k] хранит результат для первых k элементов.",{s,p});
+  for(let i=0;i<s.length;i++){const v=s[i],add=count?Number(v===target):v;p[i+1]=p[i]+add;put(count?"p[i+1]=p[i];if v=="+target+"{p[i+1]++}":"p[i+1] = p[i]+v",count?`v=${v}. Сначала переносим прежний счётчик. ${v===target?"Значение равно искомому, прибавляем 1.":"Значение отличается, счётчик не меняется."}`:`v=${v} — очередной элемент. Берём накопленную сумму первых ${i} элементов и добавляем v. Записываем в следующую ячейку p.`,{s,p,i,v},`p[${i+1}] = ${p[i]} + ${add} = ${p[i+1]}`);}
+  const [,hi,lo]=code.match(/p\[(\d+)\]-p\[(\d+)\]/).map(Number),result=p[hi]-p[lo];put(`fmt.Println(p[${hi}]-p[${lo}])`,`p[${hi}] описывает первые ${hi} элементов; p[${lo}] — первые ${lo}. Вычитая их, оставляем только диапазон индексов от ${lo} включительно до ${hi} не включительно: ${fmt(s.slice(lo,hi))}.`,{s,p,result:String(result)},`${p[hi]} − ${p[lo]} = ${result}`);break;
+ }
+ case "algo-bubble-pass":{
+  put("i:=0","Один проход сортировки пузырьком сравнивает соседние элементы слева направо. Максимум перемещается вправо, но весь массив может остаться неотсортированным.",{s});
+  for(let i=0;i<s.length-1;i++){const a=s[i],b=s[i+1],swap=a>b;put("if s[i]>s[i+1]",`Сравниваем соседей по индексам ${i} и ${i+1}. ${swap?"Левый больше: меняем их местами.":"Левый не больше правого: обмен не нужен."}`,{s,i},`${a} > ${b} = ${swap}`);if(swap){[s[i],s[i+1]]=[s[i+1],s[i]];put("s[i],s[i+1]=s[i+1],s[i]","Обе правые части вычисляются до присваивания. Больший элемент переместился на соседнюю позицию справа.",{s,i});}}
+  put("fmt.Println(s)","Цикл завершился, потому что последний допустимый левый индекс len(s)-2 уже обработан. Печатаем состояние после одного прохода.",{s,result:fmt(s)},fmt(s));break;
+ }
+ case "algo-merge":{
+  const a=s,b=arrays[1],r=[];let i=0,j=0;
+  put("r:=[]int{}","Оба входных слайса отсортированы. r — новый результат, изначально пустой. i и j указывают на первые необработанные элементы a и b.",{a,b,r,i,j});
+  while(i<a.length&&j<b.length){const av=a[i],bv=b[j],takeA=av<bv;put("if a[i]<b[j]",`Сравниваем ближайшие необработанные числа: a[${i}]=${av}, b[${j}]=${bv}. Берём ${takeA?"из a":"из b"}.`,{a,b,r,i,j},`${av} < ${bv} = ${takeA}`);const val=takeA?a[i++]:b[j++];r.push(val);put(takeA?"r=append(r,a[i]);i++":"r=append(r,b[j]);j++",`Добавляем ${val} в результат. Увеличиваем только индекс того слайса, из которого взяли число. Входные слайсы не изменяются.`,{a,b,r,i,j});}
+  put("i<len(a)&&j<len(b)",`Один входной слайс закончился. Проверка не позволяет читать индекс, равный длине.`,{a,b,r,i,j},`${i}<${a.length} && ${j}<${b.length} = false`);
+  for(const [name,arr,index] of [["a",a,i],["b",b,j]]){const rest=arr.slice(index);r.push(...rest);put(`r=append(r,${name}[${name==="a"?"i":"j"}:]...)`,`Срез от индекса ${index} до конца: ${fmt(rest)}. Оператор ... передаёт каждый элемент среза как отдельный аргумент append. ${rest.length?"Добавляем оставшиеся отсортированные числа.":"Остаток пустой; ничего не добавляется."}`,{a,b,r,i,j});}
+  put("fmt.Println(r)","Печатаем объединённый отсортированный слайс.",{a,b,r,i,j,result:fmt(r)});break;
+ }
+ case "algo-reverse-runes":{
+  const m=code.match(/\[\]rune\(("(?:\\.|[^"\\])*")\)/);if(!m)return [];
+  const original=JSON.parse(m[1]),r=Array.from(original);let l=0,h=r.length-1;
+  put("r:=[]rune("+m[1]+")","Строку преобразуем в слайс рун: одна руна — кодовая точка Unicode, которая может занимать несколько байтов UTF-8. Меняем целые руны, а не отдельные байты.",{r,l,h});
+  while(l<h){const a=r[l],b=r[h];[r[l],r[h]]=[b,a];put("r[l],r[h]=r[h],r[l]",`Меняем руны на индексах ${l} и ${h}: «${a}» и «${b}». В левой и правой ячейке будут целые символы.`,{r,l,h});l++;h--;}
+  put("fmt.Println(string(r))","Границы сошлись или пересеклись. Преобразуем слайс рун обратно в корректную строку UTF-8.",{r,result:r.join("")});break;
+ }
+ case "algo-window-max":return algorithmFrames(t);
+ }
+ return frames;
+}
+
+// Scenario-specific reasoning for questions that cannot be executed as Go code.
+// The question/SQL and the author's expected answer stay unchanged. These notes
+// explain the mechanism first; arithmetic variants are evaluated from the prompt.
+const REVIEWED_DOMAIN={};
+const REVIEWED_LABS={};
+function reviewedDomainReasoning(t){
+ const rule=REVIEWED_DOMAIN[t.templateId],lab=REVIEWED_LABS[t.templateId];
+ if(!rule&&!lab)return [];
+ const notes=typeof rule==="function"?rule(t):rule;
+ const labNotes=typeof lab==="function"?lab(t):lab;
+ if(labNotes&&t.steps?.length)return t.steps.map((s,i)=>({
+  code:s.question,note:labNotes[i],state:{"Ответ":s.answers[0]}
+ }));
+ if(!notes)return [];
+ return [
+  {code:t.code||t.question,note:notes[0],state:{}},
+  {code:"Как получается ответ",note:notes[1],calc:notes[2]||"",state:{"Ответ":t.answers[0]}}
+ ];
+}
+const numberList=q=>(q.match(/-?\d+(?:[.,]\d+)?/g)||[]).map(x=>Number(x.replace(",",".")));
+Object.assign(REVIEWED_DOMAIN,{
+ "sql-index":t=>["B-tree упорядочивает ключи и позволяет найти диапазон равных owner_id, не читая каждую строку таблицы. WHERE оставляет только строки с указанным владельцем.",`В данном SQL ${t.code.match(/owner_id\s*=\s*\d+/)?.[0]} — условие равенства. Индекс по owner_id прямо соответствует ему; SELECT * всё ещё может потребовать чтение таблицы. Планировщик решит, дешевле ли это Seq Scan.`],
+ "sql-composite":t=>["В составном B-tree сначала упорядочен owner_id, а внутри одного владельца — created_at. Это позволяет читать записи выбранного владельца по времени.",`Запрос фильтрует ${t.code.match(/owner_id\s*=\s*\d+/)?.[0]}, сортирует created_at от нового к старому и берёт первую строку. С таким индексом можно пройти нужный диапазон в обратном порядке и остановиться; если времена равны и важен выбор конкретной строки, добавляется уникальный tie-breaker.`],
+ "pg-mvcc":["MVCC — хранение нескольких версий строки. SELECT видит не обязательно самую новую физическую версию, а ту, которая доступна его снимку транзакции.","Пример: в таблице было status='new'; другая транзакция меняет его на 'sent', но ещё не commit. Читатель не обязан ждать эту обычную незавершённую запись и видит согласованную старую версию. MVCC не отменяет блокировки конкурентных записей."],
+ "pg-lost-update":t=>t.id.includes("-gen-")?["Потерянное обновление возникает, когда две транзакции читают старое значение, вычисляют абсолютные новые значения отдельно, а затем успешно записывают их.",`По условию вторая запись=${numberList(t.question).at(-1)} выполняется после первой и целиком замещает значение в строке. Изменение первой не было учтено второй.`]:["Выражение SET value = value + 1 считывает актуальную версию строки внутри UPDATE. СУБД захватывает блокировку строки, так что конкурентные изменения сериализуются либо завершаются ошибкой с учётом изоляции.","Если сервисы отдельно прочитали value=10, оба вычислили 11 и сделали SET value=11, один прирост потеряется. Два успешных UPDATE value=value+1 дадут 12. При конфликте транзакцию может потребоваться повторить."],
+ "pg-unique":t=>["Уникальный индекс проверяет одинаковые значения при вставке и обновлении, включая конкурентные транзакции; проверка приложения до INSERT сама по себе допускает гонку.",t.id.includes("-gen-")?`Из ${numberList(t.question)[0]} попыток записать одинаковое ненулевое значение может сохраниться только одна строка. Остальные конфликтуют с уникальностью.`:"При NOT NULL два event_id с одним значением не могут быть успешно сохранены одновременно. Это основа дедупликации, но запись event_id и сам бизнес-эффект должны быть согласованы транзакцией."],
+ "pg-explain":["EXPLAIN строит и показывает предполагаемый план. ANALYZE внутри EXPLAIN именно выполняет указанный запрос и показывает наблюдаемые строки, время и число повторов.","BUFFERS показывает обращения к буферам. Можно сравнивать estimated rows с actual rows. Для UPDATE или DELETE ANALYZE тоже выполнит изменение, поэтому в production выбирай безопасный способ проверки."],
+ "pg-isolation":["READ COMMITTED получает новый снимок подтверждённых данных на каждый отдельный оператор.","Например, первый SELECT видит цену 10. Между операторами другая транзакция меняет её на 15 и commit. Второй SELECT в первой транзакции имеет право увидеть 15; это не dirty read."],
+ "pg-deadlock":["A держит строку 1 и ждёт строку 2; B держит 2 и ждёт 1. Никто не может продолжить, образуется цикл ожидания.","Если обе транзакции всегда захватывают сначала 1, потом 2, одна ждёт до того, как захватит 2, и этот цикл не возникает. PostgreSQL обнаруживает deadlock и отменяет одну транзакцию; приложение должно корректно повторить её при необходимости."],
+ "pg-index-leftmost":["В B-tree (tenant_id, created_at) сначала сгруппированы одинаковые tenant_id; внутри каждой группы записи идут по created_at.","Равенство tenant_id=$1 ограничивает диапазон одного арендатора, а сравнение created_at со второй границей сокращает диапазон ещё сильнее. Отдельное условие только по второй колонке не даёт такого естественного ограничения ведущего ключа; реальный план определяется статистикой."],
+ "pg-index-cost":["Планировщик выбирает путь по оценочной стоимости, а не только по наличию индекса.","Если нужно прочитать почти всю таблицу, многократные обращения к таблице через индекс могут быть дороже последовательного прохода. При малой доле совпадений индекс часто выигрывает. Сравни реальные строки и buffers через EXPLAIN ANALYZE."],
+ "pg-partial-index":["Частичный индекс хранит только строки, удовлетворяющие предикату. Здесь запрос всегда требует status='pending'.","В индекс по created_at включаем только pending. Завершённые задачи не занимают его место; можно искать первые 20 ожидающих задач по времени. Планировщик должен доказать, что условие запроса подразумевает предикат индекса."],
+ "pg-left-join":t=>["LEFT JOIN сохраняет каждую строку левой таблицы. Для каждого совпадения справа создаётся отдельная строка; если совпадений нет, справа подставляются NULL.",t.id.includes("-gen-")?`У A ${numberList(t.question)[0]} заказов, значит A даёт столько же строк. B без заказов всё равно даёт одну строку с NULL справа. Итого ${numberList(t.question)[0]+1} строк.`:"LEFT JOIN orders ON o.user_id = u.id оставляет пользователей без заказов. INNER JOIN исключил бы их."],
+ "pg-count-null":t=>{const [n,bad]=numberList(t.question);return ["COUNT(*) считает все строки; COUNT(email) — только строки, в которых email не NULL.",`Даны ${n} строк, у ${bad} значение отсутствует. Вычитаем их, получаем ${n-bad}.`,`${n} − ${bad} = ${n-bad}`]},
+ "pg-having":t=>["WHERE применяется к отдельным строкам перед GROUP BY; HAVING — к уже собранным группам, где доступны агрегаты, например COUNT(*).",t.id.includes("-gen-")?(()=>{const [a,b,n]=numberList(t.question);return `A содержит ${a} строк, B — ${b}. Проверяем отдельно: ${a} > ${n} = ${a>n}; ${b} > ${n} = ${b>n}. Равенство порогу не проходит.`})():"GROUP BY user_id образует по группе на пользователя, затем HAVING COUNT(*) > 5 оставляет группы с шестью заказами или больше."],
+ "pg-vacuum":["После UPDATE/DELETE старая версия строки может остаться в таблице, потому что она ещё нужна активному снимку.","Когда версия больше никому не видна, VACUUM позволяет переиспользовать её место. Также обслуживает идентификаторы транзакций, предотвращая wraparound при своевременной обработке. Обычный VACUUM обычно не уменьшает файл таблицы на диске."],
+ "pg-long-tx":["Снимок определяет, какие версии строк нужны транзакции. Старый снимок может продолжать видеть уже обновлённые версии.","Пока такая версия может понадобиться, очистка не удаляет её. При множестве обновлений старые версии накапливаются и таблица разрастается (bloat). Проверять стоит долгие активные транзакции, особенно idle in transaction."],
+ "pg-select-for-update":["SELECT ... FOR UPDATE не только читает строку, но и захватывает несовместимую с конкурентным изменением блокировку до завершения транзакции.","BEGIN; SELECT balance ... FOR UPDATE; вычисление нового баланса; UPDATE; COMMIT. Конкурентный UPDATE этой строки ждёт или завершается ошибкой по правилам изоляции/таймаутов. Блокировку нельзя сохранять между разными транзакциями."],
+ "pg-on-conflict":t=>["ON CONFLICT использует уникальность как часть атомарной операции INSERT. DO NOTHING пропускает конфликт; DO UPDATE изменяет существующую строку, EXCLUDED обозначает предложенную новую запись.",t.id.includes("-gen-")?(()=>{const [,old,,inc]=numberList(t.question);return `id уже существует. counters.count = ${old}, EXCLUDED.count = ${inc}. Выполняется ветка UPDATE; итог ${old}+${inc}=${old+inc}.`})():"INSERT ... ON CONFLICT(event_id) DO NOTHING предотвращает дубль даже при конкурентной вставке; для дедупликации бизнес-операции проверяй факт вставки и сохраняй эффект согласованно."],
+ "pg-serializable":["SQLSTATE 40001 означает, что PostgreSQL отменил транзакцию, потому что не смог сохранить гарантии сериализуемости.","Повторяется BEGIN со всеми чтениями, вычислениями и записями, а не только последний SQL: исходный снимок и вычисленные на нём данные больше нельзя использовать. Ограничивай число повторов; внешние эффекты должны быть защищены отдельно."],
+ "pg-offset":t=>["OFFSET отбрасывает первые строки упорядоченной выборки; LIMIT возвращает не более указанного числа следующих строк.",t.id.includes("-gen-")?(()=>{const [n,off,lim]=numberList(t.question);return `После OFFSET ${off} остаётся ${Math.max(0,n-off)} из ${n} строк. LIMIT ${lim} ограничивает их число. Ответ: min(${Math.max(0,n-off)}, ${lim}) = ${Math.min(Math.max(0,n-off),lim)}.`})():"При OFFSET 100000 серверу часто нужно всё равно пройти 100 000 строк, чтобы их отбросить. Keyset-пагинация с индексом начинает с последнего конкретного ключа, избегая длинного пропуска."],
+ "pg-pool":t=>{const [instances,limit]=numberList(t.question);return ["Каждый экземпляр приложения имеет отдельный пул. Max open connections — верхняя граница одновременно открытых соединений этого пула.",`${instances} экземпляров × ${limit} соединений = ${instances*limit} теоретически. Это не число уже занятых соединений; лимит БД и число реплик нужно согласовать.`,`${instances} × ${limit} = ${instances*limit}`]},
+ "pg-explain-rows":t=>["estimated rows — оценка планировщика на один проход узла; actual rows — фактическое среднее число строк за один loop. Большой разрыв может приводить к неверному выбору плана.",t.id.includes("-gen-")?(()=>{const [rows,loops]=numberList(t.question);return `В среднем ${rows} строк за один проход и ${loops} проходов. Суммарная оценка ${rows} × ${loops} = ${rows*loops} строк; вывод EXPLAIN может округляться.`})():"Оценено 10, получено 100000: в 10000 раз больше. Проверь ANALYZE, селективность, перекос и корреляцию столбцов, прежде чем насильно отключать типы планов."],
+ "sql2-index-only":["Index Only Scan может получить все нужные колонки из индекса. Но видимость строки по MVCC обычно хранится в heap (таблице), не в индексном элементе.","Если visibility map для страницы указывает all-visible, отдельная проверка heap для этой строки не нужна. Иначе даже Index Only Scan может сделать heap fetch; название плана не гарантирует 0 обращений к таблице."],
+ "sql2-include":["B-tree сортирует записи по ключевым колонкам. INCLUDE добавляет данные в индекс как полезную нагрузку, не как часть ключа сортировки.","CREATE INDEX ON users(user_id) INCLUDE (email) позволяет искать user_id и потенциально читать email из того же индекса. Index Only Scan без heap дополнительно требует подходящей видимости страниц."],
+ "sql2-unique-null":t=>["Обычный UNIQUE запрещает повтор одинаковых ненулевых значений. По умолчанию NULL считаются различными для уникальности.",t.id.includes("-gen-")?`Все ${numberList(t.question)[0]} вставок с email=NULL допустимы при отсутствии иных ограничений. NOT NULL запретил бы все; NULLS NOT DISTINCT сделал бы NULL конфликтующим.`:"Несколько NULL допустимы. Начиная с PostgreSQL 15 можно явно выбрать NULLS NOT DISTINCT, если необходимо считать NULL одинаковым значением для этого ограничения."],
+ "sql2-foreign-index":["Внешний ключ проверяет, что значение ссылается на существующий ключ родительской таблицы. Уникальность родительской стороны обеспечивается подходящим ограничением или индексом.","Индекс на referencing колонке child.parent_id PostgreSQL автоматически не создаёт только из-за FK. Его часто добавляют самостоятельно для JOIN, удаления родителя и проверки связей; необходимость зависит от нагрузки."],
+ "sql2-count-left":t=>["LEFT JOIN оставляет строку пользователя без заказов, но o.id в ней NULL. COUNT(*) посчитал бы эту строку; COUNT(o.id) не считает NULL.",t.id.includes("-gen-")?`У первого пользователя ${numberList(t.question)[0]} реальных заказов; у второго ноль и одна служебная строка с NULL. COUNT(o.id) вернёт ${numberList(t.question)[0]}.`:"COUNT(o.id) по группе пользователя без заказов вернёт 0 при NOT NULL идентификаторе реального заказа."],
+ "sql2-exists":["EXISTS проверяет, существует ли хотя бы одна строка, удовлетворяющая подзапросу. Он возвращает boolean для уже выбранной строки, а не присоединяет результаты подзапроса.","Даже если совпало два или больше заказов, пользователь остаётся одной строкой. Обычный JOIN при нескольких совпадениях создаст несколько строк."],
+ "sql2-window-row-number":t=>["PARTITION BY делит строки на независимые группы. ROW_NUMBER нумерует строки внутри каждой по ORDER BY с 1; фильтр по номеру применяется во внешнем запросе.",t.id.includes("-gen-")?(()=>{const [groups,minimum,limit]=numberList(t.question);return `Групп ${groups}, в каждой не менее ${minimum} строк. rn <= ${limit} оставляет по ${limit} строк. Итого ${groups} × ${limit} = ${groups*limit}.`})():"Если нужно три последних сообщения из каждого чата, сортируем по created_at DESC,id DESC и сохраняем rn<=3. id делает порядок определённым при равном времени."],
+ "sql2-wal":["WAL (Write-Ahead Log) — журнал изменений, который записывается до сброса изменённых страниц данных. При обычных настройках durable commit подтверждается после сохранения нужной записи WAL.","Если сервер упал до записи страницы таблицы на диск, recovery может воспроизвести необходимые изменения из WAL. Журнал не является полноценной резервной копией сам по себе."],
+ "sql2-pitr":["Point-in-time recovery восстанавливает базовую физическую резервную копию, затем воспроизводит WAL до выбранной точки во времени или позиции.","Чтобы восстановить данные до ошибочного DELETE, нужна подходящая базовая копия до ошибки и непрерывный архив WAL до требуемой точки. Делай восстановление в отдельную среду и сверяй состояние, прежде чем подменять production."],
+ "sql2-savepoint":t=>["SAVEPOINT запоминает точку внутри текущей транзакции. ROLLBACK TO отменяет только работу после точки; сама транзакция остаётся активной.",t.id.includes("-gen-")?(()=>{const [a,b]=numberList(t.question);return `До точки вставлены ${a} строк, после — ${b}. ROLLBACK TO убирает только ${b}. COMMIT сохраняет ${a} строк.`})():"В PostgreSQL после ожидаемой ошибки можно ROLLBACK TO SAVEPOINT и продолжить внешнюю транзакцию вместо полного ROLLBACK. Ошибочную операцию нужно обработать; до отката транзакция может быть в aborted state."],
+ "sql2-skip-locked":t=>["FOR UPDATE захватывает выбранные строки до конца транзакции; SKIP LOCKED пропускает уже заблокированные другими транзакциями, не ожидая их освобождения.",t.id.includes("-gen-")?(()=>{const [n,b]=numberList(t.question);return `Подходящих строк ${n}, чужие блокировки держат ${b}. Worker может выбрать ${n}−${b}=${n-b}.`})():"Несколько worker могут забирать разные задачи без ожидания занятой строки. Это не согласованный снимок полной таблицы: для обычного пользовательского чтения SKIP LOCKED может давать неполный результат."],
+ "sql2-conditional-update":t=>["UPDATE ... WHERE balance>=amount проверяет условие и меняет строку в одном операторе. При READ COMMITTED после ожидания конкурентной записи условие перепроверяется на актуальной версии.",t.id.includes("-gen-")?(()=>{const [balance,amount]=numberList(t.question);const once=balance>=amount?balance-amount:balance,twice=once>=amount?once-amount:once;return `Изначально ${balance}; первый UPDATE при достаточном остатке оставляет ${once}. Второй проверяет ${once} >= ${amount}: ${once>=amount}. Итог ${twice}. Успешный COMMIT не гарантирует, что UPDATE изменил строку.`})():"RETURNING balance возвращает число после успешной записи. Пустой результат означает, что условие не выполнено или строка отсутствует; нельзя считать бронь или списание успешным."],
+ "sql2-lock-timeout":t=>["lock_timeout — лимит времени ожидания получения конкретной блокировки. statement_timeout ограничивает длительность оператора целиком, включая ожидание.",t.id.includes("-gen-")?(()=>{const [lock,statement]=numberList(t.question);return `Ожидание началось сразу; lock_timeout=${lock} с, statement_timeout=${statement} с. Раньше срабатывает ${lock<statement?"lock_timeout":"statement_timeout"}, поскольку его порог меньше.`})():"Для ограниченного ожидания lock выбирай lock_timeout. Если меньший statement_timeout уже истечёт, он может завершить оператор первым."],
+ "sql2-work-mem":t=>["work_mem — ориентир объёма памяти для отдельной операции сортировки или хеширования до перехода к работе через диск; это не общий лимит на всю БД.",t.id.includes("-gen-")?(()=>{const [n,mem]=numberList(t.question);return `${n} активных сортировок по ${mem} MiB занимают ${n}×${mem}=${n*mem} MiB. Это упрощённая оценка только этих операций.`})():"Один запрос может содержать несколько операций, а запросы выполняются параллельно в нескольких сессиях. Поэтому увеличение до 1 GB может многократно увеличить фактическую память, а hash_mem_multiplier и parallel workers влияют на расчёт."],
+ "sql2-index-write":["Индекс ускоряет некоторые чтения, но сам является структурой данных, которую нужно хранить и поддерживать.","При вставке или изменении индексируемых значений могут понадобиться новые индексные записи, CPU, I/O и WAL. Избыточные индексы ухудшают запись; добавляй их под измеренные запросы."],
+ "sql2-create-concurrently":["Обычное CREATE INDEX допускает чтение, но блокирует обычные записи на время построения индекса.","CREATE INDEX CONCURRENTLY позволяет обычным INSERT/UPDATE/DELETE продолжаться; это может работать дольше, ждать старые транзакции и требует отдельного оператора вне transaction block. После ошибки проверяй, не остался ли invalid index."],
+ "sql2-prepared":["Prepared statement может использовать custom plan с учётом конкретных параметров или generic plan, рассчитанный без знания значения.","Например, для редкого user_id индекс выгоден, а для одного сверхактивного пользователя — последовательное чтение. Одинаковый generic plan не гарантирует оптимум для обеих групп. Сравни планы на разных параметрах."],
+});
+Object.assign(REVIEWED_LABS,{
+ "backend-lab-pg-storage":[
+ "После остановки Go его память исчезает. PostgreSQL хранит строки отдельно от Go-процесса и поддерживает транзакции и ограничения. Это источник истории; кеш не заменяет БД.",
+ "messages.chat_id ссылается на chats.id: БД проверяет, что чат существует. Это защищает от сообщения с несуществующим чат_id.",
+ "WHERE chat_id=$1 выбирает один чат, ORDER BY created_at DESC,id DESC выдаёт новые сообщения первыми и разрешает совпадение времён по id. LIMIT 20 ограничивает выдачу.",
+ "Составной B-tree сначала ограничивает диапазон chat_id, затем упорядочивает созданные_at/id. Можно взять первые 20 подходящих строк; использование проверяется планом."
+ ],
+ "backend-lab-pg-stickers":[
+ "pack_id выбирает набор, deleted_at IS NULL — активные стикеры. ORDER BY position,id задаёт однозначный порядок, даже если у двух стикеров position одинаков.",
+ "В частичном индексе хранятся только активные стикеры. pack_id — ведущий ключ, position,id — порядок внутри набора. Предикат запроса должен соответствовать предикату индекса.",
+ "EXPLAIN показывает предполагаемый план; ANALYZE запускает именно SELECT и показывает фактические строки/время; BUFFERS позволяет оценить обращения к памяти/диску.",
+ "Курсор (7,42) обозначает последнее выданное положение. Следующая строка должна иметь position > 7 или position = 7 и id > 42. Сравнение пары (position,id) > (7,42) записывает это правило компактно."
+ ],
+ "backend-lab-pg-tx":[
+ "Условие free>0 проверяется при UPDATE строки. При одном свободном месте первая успешная запись превращает free=1 в 0; следующая не сможет уменьшить его ещё раз.",
+ "Проверь количество затронутых строк или RETURNING. 1 означает успешное изменение; 0 означает отсутствие подходящей строки (например, мест уже нет). Сам SQL может завершиться без ошибки.",
+ "Запись брони и изменение seats должны войти в BEGIN/COMMIT одной транзакции. При сбое вставки брони ROLLBACK вернёт старый остаток; нельзя оставлять списанное место без брони."
+ ]
+});
+// Alternate generated variants deliberately exercise different decisions.
+Object.assign(REVIEWED_DOMAIN,{
+ "pg-null":t=>t.id.includes("-gen-")?(()=>{
+  const [,first,second]=t.question.match(/COALESCE\(([^,]+),\s*([^\)]+)\)/);
+  const missing=first.trim()==="NULL";
+  return ["COALESCE возвращает первый аргумент, который не NULL. Число 0 — обычное значение и тоже не NULL.",missing?`Первый аргумент NULL, поэтому переходим ко второму: ${second}. Результат ${second}.`:`Первый аргумент ${first} не NULL, поэтому возвращаем ${first}; второй не нужен.`];
+ })():["NULL означает отсутствие известного значения, а не пустую строку или число 0.","Сравнение deleted_at = NULL возвращает UNKNOWN, а WHERE принимает только true. Предикат deleted_at IS NULL явно проверяет отсутствие."],
+ "sql2-join-where":t=>["LEFT JOIN сначала добавляет отсутствующие правые поля как NULL. Условие в ON действует при соединении; WHERE фильтрует уже соединённые строки.",t.id.includes("-gen-")?(()=>{
+  const n=numberList(t.question)[0],inOn=t.question.includes("в ON");
+  return `A даёт ${n} оплаченных заказов; B не имеет совпадений. ${inOn?"ON фильтрует совпадения, но LEFT JOIN сохраняет B с NULL справа.":"WHERE фильтрует после соединения: o.status='paid' для NULL не true, поэтому B исключён."} Итого ${n}+${inOn?1:0} = ${n+(inOn?1:0)} строк.`;
+ })():"Чтобы сохранить пользователей без оплаченных заказов, помести условие o.status='paid' в ON, а не в WHERE."],
+ "sql2-not-in-null":t=>["NOT IN означает, что значение должно отличаться от каждого элемента списка. SQL использует три значения логики: true, false, UNKNOWN (NULL).",t.id.includes("-gen-")?(()=>{
+  const [v,a,b]=numberList(t.question),hasNull=t.question.includes(", NULL");
+  return hasNull?`${v} != ${a} = true; ${v} != NULL = UNKNOWN. true AND UNKNOWN = UNKNOWN, поэтому выражение возвращает NULL.`:`${v} != ${a} = true; ${v} != ${b} = true. true AND true = TRUE: значение не входит в список.`;
+ })():"Если есть NULL и нет точного совпадения, например 3 NOT IN (1,NULL), получаем true AND UNKNOWN = UNKNOWN. WHERE пропускает только true. В зависимости от нужного отношения к NULL используй NOT EXISTS или явный фильтр NULL."],
+ "sql2-rows-affected":t=>["Условный UPDATE с id и version изменяет только строку, для которой оба предиката true. Ноль затронутых строк — это не обязательно ошибка SQL.",t.id.includes("-gen-")?(()=>{
+  const nums=numberList(t.question),actual=nums.at(-1),wanted=nums.at(-2),match=actual===wanted;
+  return `Текущая version=${actual}, условие требует version=${wanted}. ${match?`Значения равны, UPDATE увеличивает version до ${actual+1}. Затронута 1 строка.`:"Значения различаются, строка не подходит, UPDATE изменяет 0 строк. Это сигнал конфликта версии."}`;
+ })():"Строка может отсутствовать либо её версия уже изменилась. Для optimistic locking нужно проверить число строк и обработать конфликт; нельзя отвечать пользователю, что запись обновлена."]
+});
+Object.assign(REVIEWED_DOMAIN,{
+ "kafka-key":["Kafka сохраняет порядок записей внутри партиции, а не одного общего порядка для всех партиций топика. При стабильном partitioner одинаковый ключ направляет записи в один раздел.","Для событий одного владельца ключ owner_id будет одинаковым. События с разными owner_id могут попасть в разные разделы и обрабатываться параллельно. Порядок бизнес-обработки дополнительно зависит от consumer."],
+ "go-kafka-offset":["Committed offset — позиция, с которой группа продолжает чтение после перезапуска. При at-least-once сначала выполняем бизнес-операцию, потом подтверждаем следующую позицию.","Представь: запись 20 изменила БД, consumer упал до коммита 21. После запуска группа может читать 20 снова. Нужна идемпотентность: повтор события не должен повторно изменить бизнес-состояние."],
+ "go-kafka-group":t=>{const [p,n]=numberList(t.question);return ["В обычной consumer group один раздел назначается не более чем одному участнику группы в один момент. Один участник может получить несколько разделов.",`Разделов ${p}, участников ${n}. Максимум участников с назначениями min(${p}, ${n}) = ${Math.min(p,n)}, остальные ${Math.max(0,n-p)} без разделов.`]},
+ "kafka-commit-early":t=>["Коммит offset — это отметка следующей позиции чтения, не подтверждение того, что бизнес-операция реально выполнена.",t.id.includes("-gen-")?(()=>{const [next,old]=numberList(t.question);return `Коммит ${next} сделан до обработки ${old}. После сбоя чтение начинается с ${next} и запись ${old} оказывается пропущенной для этой группы. Данные могут физически оставаться в топике, но обычное возобновление их не обработает.`})():"Если consumer сохранил следующую позицию и упал до записи результата в БД, возобновление пройдёт мимо ещё не обработанного события. Сохраняй offset после надёжного результата."],
+ "kafka-lag":t=>{const [p,c]=numberList(t.question);return ["Lag — отставание позиции потребления от поступающих записей. При стабильных скоростях и своевременной фиксации прогресса backlog меняется на разность входной и выходной скоростей.",`За секунду приходит ${p}, обработано ${c}. ${p-c} новых событий добавятся к хвосту; если разница устойчива, lag растёт каждую секунду.`,`${p} − ${c} = ${p-c}/с`]},
+ "kafka-replay":["Kafka хранит позиции отдельно для каждой consumer group. Новая group.id получает независимый набор позиций.","Запусти обработчик с другим group.id и нужной стартовой позицией (например, от доступного earliest или конкретной позиции). Основная группа продолжит со своего offset; старые сообщения должны сохраняться в пределах retention."],
+ "kafka-retention":t=>["Retention — политика хранения сегментов лога по времени/размеру. Она не ожидает подтверждения от каждой consumer group.",t.id.includes("-gen-")?(()=>{const [off,ret]=numberList(t.question);return `Consumer был выключен ${off} суток, retention ${ret} суток; условие явно говорит, что нужные сегменты удалены. Kafka не восстановит удалённые записи по offset. Нужен внешний архив или более длинное хранение заранее.`})():"При delete policy старые сегменты могут быть удалены, даже если медленная группа их ещё не прочитала; оставшиеся позиции обычно начинаются с более позднего offset."],
+ "kafka-compaction":t=>["Log compaction сохраняет последнюю запись каждого ключа, когда очиститель обработал соответствующий лог. Удаление прежних версий асинхронно.",t.id.includes("-gen-")?`Для одного ключа есть ${numberList(t.question)[0]} версий; по условию устаревшие удалены и tombstone нет. Осталась 1 актуальная запись. Это идеализированный результат завершённой очистки, не гарантия мгновенного удаления.`:"Записи user42:v1, user42:v2, user42:v3 после завершённой очистки могут свестись к v3. Tombstone (запись с null-значением) используется для обозначения удаления ключа."],
+ "kafka-exactly-once":["Kafka transactions могут атомарно связать запись результатов в Kafka с фиксацией consumer offsets в рамках consume-transform-produce.","Если обработчик вызывает внешний HTTP платёж, Kafka не управляет транзакцией платёжного сервиса. Сбой после платежа, но до коммита может повторить HTTP запрос. Нужны ключ идемпотентности и надёжная дедупликация внешнего эффекта."],
+ "kafka3-acks":["ISR (in-sync replicas) — реплики партиции, которые считаются синхронными с лидером. Replication factor — полное число реплик, не обязательно все они в ISR.","acks=all требует подтверждения от текущего ISR при применимых настройках min.insync.replicas. Если часть реплик отстала, «all» не автоматически означает все replica factor. Надёжность зависит от ISR, min ISR и политики выбора лидера."],
+ "kafka3-min-isr":t=>{const [rf,min,isr]=t.id.includes("-gen-")?numberList(t.question):[3,2,1];return ["При acks=all min.insync.replicas задаёт минимальное число синхронных реплик, необходимое для успешной записи.",`Replication factor=${rf}, требуется ${min} ISR, сейчас ${isr}. Проверяем ${isr} >= ${min}: ${isr>=min}. При недостатке ISR producer не получает успешное подтверждение; это защита надёжности ценой доступности.`]},
+ "kafka3-idempotent-producer":["При повторной отправке после сетевой ошибки producer не всегда знает, успел ли лидер сохранить запись. Idempotent producer использует producer ID и последовательность записей по партиции, чтобы распознать повтор в рамках его гарантий.","Это предотвращает типичные дубли ретраев producer, но не делает consumer бизнес-идемпотентным. Если приложение дважды независимо создаёт событие, они могут быть двумя допустимыми записями."],
+ "kafka3-offset-next":t=>{const n=numberList(t.question)[0];return ["Kafka offset нумерует записи в одной партиции. Committed offset обычно хранит следующую позицию, с которой возобновлять чтение.",`До ${n} включительно всё обработано. Следующая запись имеет позицию ${n+1}; её ещё не пропускаем. Коммитим ${n+1}.`,`${n} + 1 = ${n+1}`]},
+ "kafka3-parallel-offset":t=>{const [a,b,c]=numberList(t.question);return ["При параллельной обработке подтверждать безопасно только непрерывный обработанный префикс. Отдельно завершившиеся более поздние записи не перекрывают дыру.",`${a} ещё не закончена, ${b} и ${c} закончены. Следующая надёжная позиция ${a} (если все предыдущие готовы). Коммит ${c+1} при сбое пропустил бы ${a}; дождись завершения дырки.`]},
+ "kafka3-rebalance":t=>["Rebalance перераспределяет назначения разделов между участниками группы. После revoke новая реплика может начать читать по committed offset.",t.id.includes("-gen-")?(()=>{const [p,n]=numberList(t.question);return `${p} разделов — максимум ${p} разных назначений, участников ${n}. Как минимум ${n}−${p} = ${Math.max(0,n-p)} останутся без разделов.`})():"Старая реплика должна остановить или согласовать незавершённую работу и подтвердить только надёжный префикс. Иначе новая и старая обработчики могут повторно выполнить один бизнес-эффект."],
+ "kafka3-max-poll":t=>["max.poll.interval.ms ограничивает время между poll в клиентском consumer API. Даже если heartbeat ещё существует, чрезмерно долгая обработка между poll может лишить consumer членства/назначений.",t.id.includes("-gen-")?(()=>{const [limit,wait]=numberList(t.question);return `Интервал ${wait} мс больше допуска ${limit} мс. Возможен rebalance, а незавершённая работа будет доставлена снова. Настрой время обработки/poll и ограниченную очередь.`})():"Если текущая обработка дольше лимита, группа может переназначить раздел другому consumer. Учитывай протокол группы и клиентскую конфигурацию."],
+ "kafka3-offset-reset":t=>["auto.offset.reset — запасная политика, используемая при отсутствии пригодной сохранённой позиции, например после удаления старых сегментов.",t.id.includes("-gen-")?(()=>{const [pos,first,last]=numberList(t.question);return `Сохранённая позиция ${pos} находится в допустимом диапазоне ${first}…${last}. Она имеет приоритет; чтение возобновится с ${pos}, а не earliest.`})():"earliest выбирает самое раннее ещё доступное место, latest — конец лога, когда нет подходящего committed offset. Это не команда перечитать всё при каждом запуске."],
+ "kafka3-read-committed":["Kafka transactional producer может подтвердить группу записей commit или отменить abort. read_uncommitted может видеть и записи отменённых транзакций.","read_committed исключает aborted records и не выдаёт записи за последней стабильной позицией соответствующего лога, пока незавершённая транзакция не разрешена. Это потребительская гарантия внутри Kafka."],
+ "kafka3-partition-expand":["Обычное hash-разбиение вычисляет партицию из ключа и числа разделов. После изменения числа разделов формула remapping может дать другой номер.","Старые записи ключа останутся в прежней партиции, новые могут попасть в другую; общего порядка между разделами нет. Для непрерывного порядка нужен план миграции маршрутизации, а не просто увеличить partitions."],
+ "go-redis-ttl":t=>["TTL — время до истечения ключа. Redis логически считает истёкший ключ отсутствующим, независимо от того, успела ли фоновая очистка освободить память.",t.id.includes("-gen-")?(()=>{const [ttl,elapsed]=numberList(t.question);return `TTL ${ttl} с, прошло ${elapsed} с. Срок истёк. GET возвращает nil-ответ, а не старое значение.`})():"При чтении истёкшего ключа GET вернёт отсутствие; приложение должно обработать cache miss."],
+ "redis-set-nx":t=>["SET с NX выполняет проверку отсутствия ключа и запись атомарно. PX задаёт срок в миллисекундах; EX — в секундах.",t.id.includes("-gen-")?`Из ${numberList(t.question)[0]} клиентов первый создаёт ключ. Все остальные видят существующий ключ, и их NX не выполняется. Пока TTL не истёк, успешна 1 операция.`:"SET key token NX PX 5000 устанавливает значение только при отсутствии ключа сроком на 5000 мс (5 секунд). Для lock нужны уникальный token, безопасное освобождение и стратегия учёта истёкшей аренды."],
+ "redis-lock-release":t=>["Lock с TTL даёт временную аренду, не вечное владение. После истечения старый клиент всё ещё может выполнять код, хотя новый уже получил lock.","Старый владелец A не должен делать безусловный DEL: теперь в ключе token B. Атомарно сравни текущее значение со своим token и удаляй только при равенстве (например, серверным скриптом). Раздельные GET и DEL оставляют гонку."],
+ "redis-eviction":["TTL и eviction — разные условия. TTL — запланированное истечение; eviction освобождает память при достижении maxmemory.","При allkeys-lru Redis может выбрать ключ для вытеснения с учётом приближённой LRU независимо от ещё не истёкшего TTL. Кеш должен уметь восстановить данные из источника истины."],
+ "redis-pipeline":t=>["RTT — время отправки запроса и получения ответа. При строго последовательных командах клиент ждёт RTT после каждой команды.",t.id.includes("-gen-")?`Для ${numberList(t.question)[0]} команд pipeline отправляет пачку без ожидания отдельного ответа перед следующей. Это сокращает сетевые ожидания, но сервер по-прежнему выполняет все команды; количество RTT не обязано стать ровно одним.`:"Pipeline экономит сетевые round trips, но команды не становятся одной атомарной транзакцией. Для требований к согласованности нужен отдельный механизм."],
+ "redis-ttl-jitter":t=>["Если много ключей получили один TTL в один момент, они истекут примерно вместе и резко увеличат число запросов к БД. Jitter — небольшое случайное смещение срока.",t.id.includes("-gen-")?(()=>{const [lo,hi]=numberList(t.question);return `Срок выбирается от ${lo} до ${hi} секунд. Верхняя граница ${hi} с и есть максимальный TTL. Разброс распределяет истечение по интервалу.`})():"Например, TTL 60±5 с. Разные ключи истекают в разные секунды, уменьшая пик нагрузки. Jitter не заменяет ограничение нагрузки и защиту от stampede одного популярного ключа."],
+ "redis2-atomic-incr":t=>["INCR считывает целочисленное значение, увеличивает его на 1 и сохраняет в одной атомарной команде Redis.",t.id.includes("-gen-")?(()=>{const [a,n]=numberList(t.question);return `Начальное значение ${a}. Каждый из ${n} успешных INCR добавляет ровно 1 и не стирает предыдущий прирост. Итог ${a}+${n}=${a+n}.`})():"При двух независимых GET/SET оба могли бы прочитать 10 и оба записать 11. Два успешных INCR дадут 12."],
+ "redis2-watch":["WATCH следит за указанным ключом до EXEC. MULTI накапливает команды; EXEC выполняет их, только если отслеживаемые ключи не были изменены.","Если другой клиент изменил key между WATCH и EXEC, EXEC отменяет транзакцию и возвращает признак отмены. Прочитай новое значение и повтори цикл при допустимом бюджете; WATCH не удерживает блокировку от других клиентов."],
+ "redis2-transaction-errors":["MULTI/EXEC группирует команды и выполняет их без вмешательства других клиентов в середине разгруппированного выполнения; это не транзакции с обычным SQL rollback.","Если во время EXEC одна команда получает runtime-ошибку, успешно выполненные соседние команды не отменяются автоматически. Нужно проверять ошибки каждого ответа и валидировать типы/предусловия заранее."],
+ "redis2-scan":["KEYS обходит большой набор ключей одной командой, что может надолго занимать Redis. SCAN разбивает обход на небольшие возвращаемые порции.","Начинаем с cursor=0 и продолжаем с возвращённым курсором до следующего 0. COUNT — подсказка объёма, а не гарантия размера. При изменениях набора возможны дубли; обход не является точным снимком."],
+ "redis2-sorted-set":t=>["Sorted set (ZSET) хранит уникальных участников и числовой score каждого. Redis упорядочивает записи по score; ZINCRBY изменяет его.",t.id.includes("-gen-")?`Нужны два верхних элемента из ${numberList(t.question)[0]}. Обратный порядок делает rank 0 максимальным, 1 — следующим. Оба конца диапазона 0..1 включены: 2 элемента.`:"Для рейтинга A:5, B:8 игрок B выше. Используй ZRANGE с REV (или ZREVRANGE в подходящей версии); при равных score учитывай правила порядка."],
+ "redis2-pubsub":t=>["Обычный Pub/Sub отправляет сообщения подписчикам, которые подключены в момент публикации. Он не ведёт журнал для последующего воспроизведения.",t.id.includes("-gen-")?`Пока consumer был отключён, опубликовали ${numberList(t.question)[0]} сообщений. После повторной подписки нет истории и новых публикаций: автоматически придёт 0 старых сообщений.`:"Для replay используй Redis Streams или Kafka с настроенным хранением и отдельной позицией потребления."],
+ "redis2-streams-pending":t=>["В consumer group Redis Streams доставленная, но ещё не подтверждённая XACK запись остаётся в pending entries list (PEL). Это не то же самое, что весь Stream.",t.id.includes("-gen-")?(()=>{const [n,ack]=numberList(t.question);return `Доставлено ${n}, XACK подтвердил ${ack}. При отсутствии других действий остаётся ${n}−${ack}=${n-ack} pending.`})():"После сбоя consumer другой обработчик может найти старые pending через XPENDING и вернуть работу через XCLAIM/XAUTOCLAIM. Повтор возможен; бизнес-эффект должен быть идемпотентным."],
+ "redis2-cluster-slots":["Redis Cluster распределяет ключи по hash slots. Многие multi-key операции требуют, чтобы все ключи оказались в одном slot.","Используй общий hash tag, например {user42}:profile и {user42}:settings. Хешируется содержимое скобок; одинаковый tag помещает ключи вместе. Слишком много горячих данных с одним tag может создать hotspot."]
+});
+Object.assign(REVIEWED_LABS,{
+ "backend-lab-kafka-log":[
+ "Producer записывает одно событие в topic. Realtime и push — две consumer groups: у каждой независимые offsets. В одной группе участники поделили бы работу вместо независимой доставки.",
+ "Один и тот же chat_id при неизменном разбиении маршрутизируется в один раздел. Порядок обеспечивается внутри раздела; разные чаты могут обрабатываться параллельно.",
+ "3 партиции и 4 участника: min(3,4)=3 получат назначения, четвёртый будет без раздела. Дополнительный участник не создаёт четвёртый раздел.",
+ "Offset 7 обработан, 8 сохранён. После перезапуска группа начнёт с 8 — следующей позиции, а не с 7."
+ ],
+ "backend-lab-kafka-outbox":[
+ "Записываем message и outbox одной транзакцией PostgreSQL. Если commit прошёл, остаётся и сообщение, и запись о необходимости публикации; если rollback — нет обеих.",
+ "В outbox запись pending, но Kafka не получила событие. Первая непрошедшая граница — Publisher → Kafka: проверяем, забрал ли publisher pending, ошибки отправки, соединение и настройки topic.",
+ "Если Kafka сохранила событие, но publisher упал до отметки sent, после перезапуска запись остаётся pending и будет опубликована повторно. Это обычная at-least-once доставка.",
+ "Обработчик сохраняет unique event_id и бизнес-эффект в одной транзакции, если оба в одной БД. При повторном событии уникальность сообщает, что эффект уже применён."
+ ],
+ "backend-lab-kafka-contract":[
+ "По message_id ищем событие, сформированное после записи сообщения. Если история есть, дальше проверяем первую границу передачи в Kafka, а не случайные сервисы.",
+ "sticker_id уже есть в событии и доходит до consumer; следовательно, проверяем преобразование события в DTO realtime и декодирование. Здесь первая обнаруженная потеря поля.",
+ "Добавь необязательное поле, сохрани семантику прежних полей и проверь старого consumer. Тогда producer и consumer можно обновлять независимо в рамках принятой схемы.",
+ "Интеграционный тест передаёт новый STICKER payload через фактическую сериализацию/десериализацию, consumer и формирование DTO; проверяет, что sticker_id дошёл до результата."
+ ],
+ "backend-lab-redis-cache":[
+ "Cache-aside: сначала читаем Redis. При попадании возвращаем данные без БД, при промахе читаем PostgreSQL и записываем кеш с TTL. Источник истины остаётся PostgreSQL.",
+ "SET pack:42 value EX 60: pack:42 — ключ, value — значение, EX 60 — время жизни 60 секунд.",
+ "После успешного commit удаляем устаревший ключ. Следующее чтение запросит БД. Гонки между читателем и writer требуют отдельной стратегии, например версий либо ограниченного TTL.",
+ "Если Redis недоступен, fallback чтения из БД может сохранить работу, но 1000 запросов/с могут перегрузить БД. Ограничиваем конкурентность, timeout и нагрузку; при исчерпании бюджета возвращаем контролируемую ошибку."
+ ],
+ "backend-lab-redis-types":[
+ "SET online:42 1 EX 30 записывает маркер онлайн на 30 секунд. Heartbeat каждые 10 секунд повторяет SET и продлевает срок. Если клиент пропал, маркер истечёт.",
+ "Sorted set хранит участника и score. A=5, B=8; B будет выше A в рейтинге убывания. ZINCRBY увеличивает score; ZRANGE с REV читает верхние значения.",
+ "Последний heartbeat при t=20 заново ставит TTL 30. Если больше нет обновлений, маркер истекает в t=20+30=50 секунд, а не в t=30.",
+ "Pub/Sub не хранит историю. Сервис, который был отключён в момент отправки, не сможет автоматически получить прошлое событие после подписки. Для воспроизведения нужен Stream или Kafka."
+ ]
+});
+Object.assign(REVIEWED_DOMAIN,{
+ "http-missing":t=>["HTTP статус описывает результат HTTP операции. Условие уже говорит, что доступ разрешён, поэтому не нужно выбирать код ошибки аутентификации.",`Запрос ${t.code}: ресурс с указанным ID не найден. 404 Not Found означает отсутствие запрошенного представления. 401 относится к отсутствию действительных credentials, 403 — к запрету операции.`],
+ "http-create":t=>["2xx означает успешный результат, но коды уточняют, что произошло.",`В ${t.code} сервер успешно создал новый ресурс. 201 Created сообщает именно создание; если известен URI нового ресурса, часто возвращается Location. 200 — общий успех, 202 — принятие на последующую обработку.`],
+ "http2-put":["Идемпотентность — повтор идентичного запроса имеет тот же предполагаемый эффект над ресурсом, что один запрос.","PUT заменяет или создаёт представление по заданному URI. Если повторно передаём то же полное состояние, эффект остаётся тем же. Статус или служебные логи могут отличаться; внешние побочные эффекты также требуют корректной реализации."],
+ "http2-401":["Аутентификация — выяснить, кто отправил запрос: проверить токен, пароль или другой credential.","Если действительных credentials нет, 401 Unauthorized предлагает пройти аутентификацию (обычно с WWW-Authenticate). Это отличается от 403, когда доступ запрещён уже известному пользователю."],
+ "http2-403":["Авторизация — проверка того, имеет ли уже аутентифицированный пользователь право выполнить действие.","Пользователь известен, но права нет: 403 Forbidden. Повтор с тем же токеном и теми же правами не решит проблему; 401 означает отсутствие действительных credentials."],
+ "http2-409":["Conflict означает, что запрос невозможно выполнить из-за текущего состояния ресурса.","Например, попытка создать имя, уже занятое в этом ресурсе, или конфликт состояния при обновлении. Без условного заголовка подходит 409. Если не выполнен If-Match, обычно возвращают 412 Precondition Failed."],
+ "http2-etag":t=>["ETag — идентификатор версии представления. If-Match в изменяющем запросе проверяет, совпадает ли сильный ETag клиента с актуальным.",t.id.includes("-gen-")?(()=>{const [now,client]=numberList(t.question);return `Актуальный ETag "${now}", If-Match "${client}". Сильное сравнение: ${now} == ${client} = ${now===client}. ${now===client?"Предусловие выполнено, можно продолжать обработку запроса; оно не само по себе гарантирует успех всей операции.":"Предусловие не выполнено: 412 Precondition Failed. Старый клиент не перезаписывает свежую версию."}`})():"Если клиент отправил If-Match старой версии, а сервер уже хранит другую, проверка ложна и изменение не выполняется; возвращается 412."],
+ "http2-304":t=>["If-None-Match в GET проверяет, совпадает ли сохранённый ETag клиента с текущим. При совпадении кеш клиента актуален.",t.id.includes("-gen-")?(()=>{const [cl,now]=numberList(t.question);return `If-None-Match "${cl}", текущий ETag "${now}": ${cl===now?"совпадают, сервер возвращает 304 без нового тела.":"не совпадают, клиенту нужно новое представление, ожидается 200."}`})():"304 Not Modified сообщает, что сохранённое представление можно использовать повторно, и не содержит нового тела ресурса."],
+ "http2-429":["Rate limit — ограничение числа операций за период, защищающее сервис или квоту клиента.","Когда клиент превысил установленную квоту, сервер возвращает 429 Too Many Requests. Retry-After может сообщить, сколько подождать. Это не обязательно отказ всего сервиса (для него может подойти 503)."],
+ "http2-502":["Gateway находится между клиентом и upstream-сервисом, передаёт запрос и получает ответ.","Если upstream прислал некорректный ответ, gateway сообщает 502 Bad Gateway. Если gateway вовсе не получил ответ до своего deadline, это другой случай — 504 Gateway Timeout."],
+ "http2-504":["Gateway может иметь собственный бюджет ожидания ответа от upstream.","Если upstream не успел ответить до этого срока, gateway возвращает 504. Это не доказательство, что upstream не выполнил действие: его результат мог прийти слишком поздно."],
+ "http2-cors":["CORS — правила браузера для запросов между разными origin (схема, хост, порт). Для некоторых методов или заголовков браузер сначала проверяет разрешение.","Перед фактическим запросом браузер отправляет OPTIONS с Origin и Access-Control-Request-*; сервер сообщает допустимые методы/заголовки. CORS не заменяет серверную аутентификацию и авторизацию."],
+ "go-grpc-deadline":["gRPC клиент передаёт контекст Go, в котором можно указать крайний срок (deadline). Это ограничивает время ожидания и передаёт сигнал отмены.","ctx,cancel := context.WithTimeout(parent, timeout); defer cancel(); затем client.Call(ctx, req). Сервер и его зависимости должны учитывать ctx. Отмена не означает автоматический откат уже применённого изменения."],
+ "grpc2-status-notfound":["Статус gRPC передаёт категорию результата RPC отдельно от бизнес-полей ответа.","Если GetResource не нашёл запрошенный объект и контракт раскрывает отсутствие, возвращаем NOT_FOUND. INVALID_ARGUMENT — некорректный запрос, PERMISSION_DENIED — отсутствие права."],
+ "grpc2-invalid":["INVALID_ARGUMENT означает, что аргумент некорректен независимо от состояния ресурса.","Строка, не соответствующая допустимому формату UUID, не станет допустимой после повторной попытки с тем же значением. Возвращаем INVALID_ARGUMENT; NOT_FOUND применим к корректному идентификатору, который не найден."],
+ "grpc2-auth":["Аутентификация устанавливает личность вызывающего, например по bearer token.","Если действительного токена нет, используется UNAUTHENTICATED. PERMISSION_DENIED — когда личность известна, но не хватает разрешения."],
+ "grpc2-permissions":["Аутентификация отвечает «кто?», авторизация — «имеет ли право?».","Пользователь уже известен, но запрашиваемое действие запрещено: PERMISSION_DENIED. Повтор с теми же правами не исправит проблему."],
+ "grpc2-deadline-effect":["DEADLINE_EXCEEDED сообщает клиенту, что бюджет ожидания исчерпан; результат сервера не обязательно известен.","Сервер мог записать данные, а ответ не успел дойти. Не считай, что изменение точно не произошло. Для безопасного повторения нужны идемпотентность и возможность проверить состояние операции."],
+ "grpc2-stream":t=>["Unary означает один запрос и один ответ. Streaming означает последовательность сообщений, направленную клиентом, сервером или обеими сторонами.",t.id.includes("-gen-")?(()=>{
+  const m=t.question.match(/клиент отправляет (один|поток) сообщений, сервер возвращает (один|поток)/);const a=m[1]==="поток",b=m[2]==="поток";
+  const type=a?(b?"Bidirectional streaming":"Client streaming"):(b?"Server streaming":"Unary");
+  return `Клиент отправляет ${a?"поток":"одно сообщение"}; сервер возвращает ${b?"поток":"одно сообщение"}. Это ${type}.`;
+ })():"Клиент отправляет один запрос, сервер постепенно выдаёт множество результатов — Server streaming. Например, запросить экспорт и получать его частями."],
+ "grpc2-stream-backpressure":["Поток сообщений может производиться быстрее, чем получатель читает. Если все сообщения складывать в неограниченную очередь, память растёт вместе с этим отставанием.","Используй ограниченный буфер и регулируй производство на основе скорости отправки/flow control. Учитывай ctx и отмену, чтобы не продолжать работу после отключения клиента."],
+ "grpc2-proto-fields":["Protobuf кодирует поля по числовому tag, а не только по имени. Старые сообщения могут ещё содержать удалённое поле с номером 7.","Зарезервируй номер через reserved 7; (и при необходимости имя). Если назначить 7 новому полю с другим смыслом, старые данные или клиенты могут интерпретировать его неверно."],
+ "grpc2-metadata":["gRPC metadata — пара ключ/значение, сопровождающая RPC как заголовки или trailers. Trace ID связывает наблюдения по цепочке вызовов.","Клиент распространяет trace context в metadata, сервер извлекает его для span и следующих исходящих RPC. Metadata для трассировки не является доказательством личности."],
+ "grpc2-interceptor":["Server unary interceptor — обёртка вокруг множества unary RPC, где можно централизовать общую проверку перед вызовом handler.","В interceptor проверяем токен, создаём контекст с identity и передаём handler. Проверка роли для конкретного объекта остаётся обязанностью сервисного слоя; общий валидный токен не даёт доступ ко всем объектам."],
+ "net-tcp":t=>["TCP доставляет упорядоченный поток байтов, а не отдельные сообщения приложения. Границы write на отправителе не обязаны совпадать с границами read на получателе.",t.id.includes("-gen-")?(()=>{const [a,b]=numberList(t.question);return `Отправлено ${a} и ${b} байт — суммарно ${a+b} байт потока при успешной доставке. Read может вернуть меньше, объединить части или разделить их иначе. Прикладной протокол должен определить длину/разделитель и дочитать сообщение.`})():"Два вызова Write могут прийти в одном Read или нескольких. Для сообщений добавь framing — например, заголовок длины и чтение нужного количества байтов."],
+ "net-udp":["UDP передаёт отдельные датаграммы, но сам протокол не подтверждает каждую и не обеспечивает их порядок.","Датаграмма может потеряться, прийти позже другой или повторно. Если приложению нужна надёжность, оно добавляет свои механизмы либо использует подходящий транспорт. UDP не означает, что потеря обязательно произойдёт."],
+ "net-tls":["При TLS клиент проверяет сертификат, цепочку доверия и соответствие запрошенному имени. Сервер доказывает владение закрытым ключом сертификата.","При корректной проверке клиент получает подтверждение идентичности сервера для указанного hostname. Это не доказывает, что внутри сервиса нет уязвимостей, и само по себе не аутентифицирует пользователя."],
+ "net-dns":t=>["DNS resolver сохраняет ответ на время TTL. Изменение записи у authoritative server не сбрасывает автоматически кеши всех резолверов.",t.id.includes("-gen-")?(()=>{const [ttl,elapsed]=numberList(t.question);return `Оригинальный TTL ${ttl} с, изменение через ${elapsed} с. У кеша оставалось примерно ${ttl-elapsed} с, поэтому он может ещё выдавать старый IP до истечения.`;})():"Если адрес поменялся, некоторые клиенты используют старый закешированный IP до окончания TTL; фактическое поведение зависит от политики кеша."],
+ "net-http2":["HTTP/2 разделяет сообщения на frames и использует независимые логические streams внутри соединения.","Несколько запросов/ответов могут быть одновременно в работе на одном TCP соединении: кадры разных streams чередуются. Потеря TCP байтов всё ещё может задержать доставку зависимых данных."],
+ "net-keepalive":["Установление TCP соединения обычно требует handshake; для HTTPS добавляется TLS handshake. Это добавляет сетевые round trips.","При повторном использовании уже открытого пригодного HTTP соединения новый запрос может пройти без повторного TCP/TLS handshake. Keep-alive пула соединений не то же самое, что TCP keepalive-probes."],
+ "go-observability":["p99 — 99-й перцентиль распределения длительности, а не среднее. Упорядочи измерения по времени ответа; примерно 99% находятся не выше этой границы.","p99 около 2 секунд означает, что примерно 1% запросов медленнее неё (в зависимости от метода расчёта). Среднее 30 мс не исключает медленный хвост; проверяем распределение, окно наблюдения и ошибки."],
+ "obs2-counter":t=>["Counter — накопительная величина, которая обычно только растёт до перезапуска процесса. Для числа запросов за интервал берём изменение счётчика; для скорости — делим на время.",t.id.includes("-gen-")?(()=>{const [a,b,sec]=numberList(t.question);return `${b}−${a}=${b-a} запросов за ${sec} с. Reset по условию отсутствует, поэтому простая разность корректна.`})():"Каждый полученный HTTP запрос увеличивает counter на 1. Для Prometheus используй increase или rate, учитывающие сбросы."],
+ "obs2-gauge":t=>["Gauge описывает текущее состояние и может увеличиваться и уменьшаться: активные соединения, длина очереди, занятая память.",t.id.includes("-gen-")?(()=>{const [a,b,c]=numberList(t.question);return `Было ${a}, добавилось ${b}, ушло ${c}: ${a}+${b}−${c}=${a+b-c} активных соединений.`})():"Открытие соединения повышает gauge, закрытие понижает. Counter общего числа открытий не покажет, сколько соединений открыто сейчас."],
+ "obs2-histogram":["Перцентиль определяется распределением всех наблюдений, а не средним значением отдельных перцентилей.","Если одна реплика обработала 10 запросов, другая 10000, равное усреднение её p99 неверно. Агрегируй совместимые histogram buckets (с учётом времени) по репликам, затем вычисляй общий перцентиль."],
+ "obs2-red":["RED — метод мониторинга сервисных запросов: Rate (частота), Errors (ошибки), Duration (задержка).","Например, RPS вырос, доля ошибок увеличилась, p95 задержки поднялся. Совместное изменение этих трёх сигналов помогает оценить пользовательский ущерб и локализовать период инцидента."],
+ "obs2-use":["USE — подход к диагностике ресурсов: Utilization (занятость), Saturation (ожидающая работа/очередь), Errors (ошибки).","Например, CPU занят на 90%, очередь runnable растёт, ошибки ресурса могут отсутствовать. Для пула соединений наблюдаем занятые слоты, ожидающих и таймауты. Это отличается от RED, который смотрит на запросы сервиса."],
+ "obs2-alert":t=>["SLO успеха задаёт допустимую долю плохих запросов (error budget). Burn rate — фактическая доля плохих запросов, делённая на допустимую.",t.id.includes("-gen-")?(()=>{const [slo,n,bad]=numberList(t.question),allow=100-slo,actual=bad/n*100;return `Допуск = 100%−${slo}% ≈ ${allow.toFixed(1)}%. Фактически ${bad}/${n}×100%= ${actual}%. Burn rate = ${actual}% / ${allow.toFixed(1)}% ≈ ${Math.round(actual/allow)}×.`})():"Если error budget расходуется существенно быстрее допустимого устойчиво, это более полезный сигнал, чем алерт только по CPU. Выбирай несколько окон наблюдения, чтобы отличать всплеск от продолжительного ущерба."],
+ "obs2-sampling":t=>["Sampling сохраняет только часть traces. При независимом случайном sampling каждое наблюдение выбирается с заданной вероятностью, а фактическое число случайно.",t.id.includes("-gen-")?(()=>{const [pct,n]=numberList(t.question);return `${pct}% от ${n} = ${n}×${pct}/100 = ${n*pct/100} в среднем. Это не гарантия ровно такого количества.`})():"Редкий ошибочный trace может не попасть в выборку. Tail sampling с приоритетом ошибок или другой механизм диагностики может помочь, но также имеет ограничения."],
+ "obs2-structured":["Структурированные логи — записи со стабильными именами полей, например JSON с request_id, status и duration.","Можно отфильтровать точный request_id во многих сервисах, агрегировать status и построить распределение duration без хрупкого парсинга свободного текста. Не записывай секреты и персональные данные без необходимости."],
+ "obs2-saturation":t=>["Saturation — накопление ожидающей работы или нехватка ресурса. Низкая загрузка CPU не означает, что остальные ресурсы свободны.",t.id.includes("-gen-")?(()=>{const [slots,n]=numberList(t.question);return `Из ${n} одновременных запросов ${slots} могут получить слот, освобождений ещё нет. Остальные ${n}−${slots}=${n-slots} не обслуживаются немедленно.`})():"Запросы ожидают получения DB connection. Проверь число занятых соединений, время ожидания, длительность SQL, таймауты и настройки пула, а не только CPU."]
+});
+Object.assign(REVIEWED_LABS,{
+ "backend-lab-http-api":[
+ "POST /messages передаёт тело нового сообщения серверу, который присваивает идентификатор. GET обычно читает ресурс, не создавая новый.",
+ "Если сообщение создано и URI известен, 201 Created сообщает именно создание. Location может указывать /messages/{id}.",
+ "Потерянный ответ не доказывает сбой записи. Idempotency-Key позволяет распознать повтор того же запроса, вернуть сохранённый результат и отклонить несовместимый payload с тем же ключом.",
+ "r.Context() отменяется при прекращении HTTP запроса. QueryContext с этим контекстом передаёт отмену драйверу/SQL; это не автоматический откат уже подтверждённых изменений."
+ ],
+ "backend-lab-grpc-contract":[
+ "В .proto service определяет RPC, message — входной и выходной типы. По контракту генератор создаёт типизированные клиентские и серверные интерфейсы Go.",
+ "context.WithTimeout задаёт срок вызова, defer cancel освобождает ресурсы, client.Call(ctx, req) передаёт контекст в RPC.",
+ "Unary server interceptor один раз реализует общую проверку токена для вызовов; handler получает identity. Объектные права нужно проверять отдельно.",
+ "Новое поле получает уникальный числовой tag. Зарезервируй удалённый номер и не меняй смысл существующего; проверь старых клиентов/серверы."
+ ],
+ "backend-lab-net-path":[
+ "DNS сопоставляет доменное имя с IP. Кеш пуст, поэтому сначала узнаём адрес через resolver.",
+ "Для HTTPS HTTP/1.1 поверх TCP сначала устанавливаем TCP соединение, затем TLS handshake проверяет и согласовывает защищённый канал. После этого передаём HTTP запрос.",
+ "Имя уже разрешилось, но TCP не соединяется. Первая непрошедшая граница — сеть до listener: проверь маршрут, порт, firewall, доступность процесса и TLS пока не трогай.",
+ "Балансировщик принимает запросы и распределяет их по доступным API replicas. Health checks отслеживают готовность, а балансировка сама по себе не гарантирует, что backend успевает обработать нагрузку."
+ ],
+ "backend-lab-obs-trace":[
+ "p95 вырос с 80 до 900 мс: сравни временные ряды задержки, RPS и ошибок, разбив по endpoint/окружению. Это показывает начало и масштаб изменения.",
+ "Trace одного запроса разбивается на spans: API, DB, RPC. Сравни задержки с бюджетом и найди первый необычно длинный участок; не обвиняй сразу все сервисы.",
+ "trace_id в структурированных логах связывает события разных компонентов того же запроса. Отфильтруй ID, отсортируй по времени и сравни с spans.",
+ "Histogram считает наблюдения в диапазонах длительностей. Выбирай buckets около SLO/типичных задержек; по агрегированным buckets можно оценить p95/p99."
+ ],
+ "backend-lab-obs-probe":[
+ "Перед block убедись, что тестовый чат существует и доступен: GET 200. Иначе последующий 404 не докажет изменение поведения.",
+ "После block повторяем GET с теми же ID и контекстом доступа. Если контракт скрывает заблокированный чат, ожидаем 404 — это подтверждает границу модерации.",
+ "После unblock снова GET 200 подтверждает восстановление. Удали созданные тестовые данные и проверь отсутствие утечек/побочных эффектов."
+ ]
+});
+REVIEWED_DOMAIN["obs2-sli"]=t=>{
+ const [n,m]=numberList(t.question),bad=t.question.includes("нарушили"),good=bad?n-m:m;
+ const pct=bad?(Math.round(good*100000/n)/1000).toFixed(3):String(Number((good/n*100).toFixed(8)));
+ return ["Request-based success SLI = число успешных подходящих запросов / общее число подходящих запросов. Если в условии даны неуспешные, сначала вычитаем их из общего количества.",bad?`Из ${n} запросов ${m} неуспешных. Успешных ${n}−${m}=${good}. SLI = ${good}/${n}×100% = ${pct}% (округление до 3 знаков).`:`Из ${n} запросов ${good} удовлетворили критерию. SLI = ${good}/${n}×100% = ${pct}%.`];
+};
+
+function reviewedGoFrames(t){
+ const c=t.code||"",id=t.templateId,numbers=numberList(c),frames=[];
+ const put=(code,note,state,calc="")=>frames.push({code,note,state:JSON.parse(JSON.stringify(state)),calc});
+ const result=(code,note,answer,state={})=>put(code,note,{...state,result:String(answer)});
+ const str=()=>JSON.parse(c.match(/"(?:\\.|[^"\\])*"/)[0]);
+ const byteLen=r=>{const n=r.codePointAt(0);return n<128?1:n<2048?2:n<65536?3:4};
+ const len=s=>Array.from(s).reduce((n,r)=>n+byteLen(r),0);
+ const bits=n=>n.toString(2).padStart(8,"0");
+ switch(id){
+ case "string-bytes":case "string-rune":case "go-range-string":case "final-string-byte":case "final-string-range-count":{
+  const s=str(),r=Array.from(s);
+  put(c.split("\n")[0],`Строка неизменяема и хранит байты UTF-8. Здесь ${r.length} кодовых точек (рун): ${r.join(" | ")}.`,{s});
+  if(id==="string-bytes"){put("len(s)","len строки считает байты. ASCII занимает 1 байт, кириллица обычно 2, а многие emoji — 4.",{s},r.map(x=>`${x}: ${byteLen(x)}`).join(" + ")+` = ${len(s)}`);result("fmt.Println(len(s), len([]rune(s)))","[]rune декодирует строку в кодовые точки; len этого слайса считает его элементы. Печатаем сначала байты, затем руны.",`${len(s)} ${r.length}`,{s});}
+  if(id==="string-rune"){
+   const [,pos,newRune]=c.match(/r\[(\d+)\]\s*=\s*'([^']+)'/);
+   put("r := []rune(s)","Создаём отдельное представление строки в виде слайса рун. Изменение его ячеек не изменяет исходную строку.",{s,r});const old=r[Number(pos)];r[Number(pos)]=newRune;
+   put(`r[${pos}] = '${newRune}'`,`Заменяем руну с индексом ${pos}: «${old}» на «${newRune}» в r; строка s остаётся прежней.`,{s,r});result("fmt.Println(s, string(r))","string(r) кодирует руны обратно в UTF-8. Печатаем исходную строку и изменённую копию.",s+" "+r.join(""),{s,r});
+  }
+  if(id==="go-range-string"){let offset=0,last=0;
+   put("last:=0","last будет хранить индекс последней руны. В range по строке индекс измеряется в байтах, а не в количестве рун.",{s,last});
+   for(const rune of r){last=offset;put("for i:=range s {last=i}",`Руна «${rune}» начинается в байте ${offset}, занимает ${byteLen(rune)} байт. Сохраняем i в last; следующая позиция ${offset+byteLen(rune)}.`,{s,i:offset,last});offset+=byteLen(rune);}result("fmt.Println(last,len(s))","Последний индекс — позиция начала последней руны. len(s) — полное число байтов.",`${last} ${len(s)}`,{s,last});}
+  if(id==="final-string-byte"){const value=s.charCodeAt(0);put("s[0]",`Индекс строки читает первый байт, а не целую руну. Здесь начальный ASCII-символ «${s[0]}» кодируется числом ${value}.`,{s});result("fmt.Println(s[0],string(s[0]),len(s))","Первый аргумент — число байтового значения. string(s[0]) преобразует это число в руну и кодирует строку; здесь ASCII. Третий аргумент — длина в байтах.",`${value} ${s[0]} ${len(s)}`,{s});}
+  if(id==="final-string-range-count"){let count=0;put("c:=0","c — счётчик итераций range, изначально ноль.",{s,c:count});for(const rune of r){count++;put("for range s {c++}",`range декодирует очередную руну «${rune}», занимающую ${byteLen(rune)} байт, и выполняет тело один раз. c становится ${count}.`,{s,c:count});}result("fmt.Println(c,len(s))","Счётчик равен числу рун, длина строки — суммарному числу байтов.",`${count} ${len(s)}`,{s,c:count});}
+  break;
+ }
+ case "go-int-division":case "go-negative-remainder":{
+  const [x,y]=numbers,q=Math.trunc(x/y),r=x-q*y;put(c.split("\n")[0]+"; "+c.split("\n")[1],"x и y — целые числа. Деление двух int даёт целый результат с округлением к нулю, не к минус бесконечности.",{x,y});
+  put("x/y",`Математическое частное ${x}/${y}; дробная часть отбрасывается, получаем ${q}.`,{x,y},`${x}/${y} → ${q}`);
+  put("x%y","Остаток определён равенством x = (x/y)*y + x%y. Поэтому у ненулевого остатка тот же знак, что у x.",{x,y},`${x} − (${q} × ${y}) = ${r}`);
+  result("fmt.Println(x/y,x%y)","Печатаем частное и остаток.",`${q} ${r}`,{x,y});break;
+ }
+ case "fund-bit-mask":{
+  const [a,shift,mask]=numbers,x=a*(2**shift);put(c.split("\n")[0],"Сдвиг << на n позиций переносит биты влево, освобождая справа n нулевых битов. Для этих небольших целых это умножение на 2ⁿ.",{x},`${bits(a)} << ${shift} = ${bits(x)} = ${x}`);
+  result("fmt.Println(x, x & "+mask+")","Побитовое AND & оставляет единицу только там, где она есть у обоих операндов. Маска 3 (бинарное 11) выделяет два младших бита.",`${x} ${x&mask}`,{x});frames.at(-1).calc=`${bits(x)} & ${bits(mask)} = ${bits(x&mask)}`;break;
+ }
+ case "fund-uint8-wrap":{
+  const [a,b]=numbers.slice(1),x=(a+b)%256;put("var x uint8 = "+a,"uint8 — беззнаковый 8-битный тип, диапазон 0…255. Значение хранится по модулю 256.",{x:a});
+  put("x += "+b,`Складываем ${a} и ${b}. Результат больше 255, старшие биты за пределами 8 бит отбрасываются; остаётся остаток от деления на 256.`,{x},`(${a}+${b}) mod 256 = ${x}`);
+  result("fmt.Println(x)","Печатаем значение в uint8 после переполнения.",x,{x});break;
+ }
+ case "fund-bool-short":put("calls := 0","calls — счётчик вызовов функции f.",{calls:0});put("ok := false && f()","Оператор && вычисляет левую часть первой. Она false, поэтому всё выражение уже false; правая часть f() не вычисляется. Тело функции не выполняется.",{calls:0,ok:false});result("fmt.Println(ok, calls)","Значение ok=false, счётчик остался 0.","false 0",{ok:false,calls:0});break;
+ case "fund-switch":case "fund-fallthrough":{
+  const [x,,a,first,b,second]=numbers,ft=id==="fund-fallthrough";let s=0;put("x := "+x+"; s := 0","switch один раз вычисляет выражение x и ищет подходящий case.",{x,s});
+  if(x===a){s+=first;put("case "+a+": s += "+first,`x=${a}, первое условие совпало. Прибавляем ${first} к s.`,{x,s});if(ft){s+=second;put("fallthrough; case "+b+": s += "+second,`fallthrough переносит управление в тело следующего case без проверки, совпадает ли x с ${b}. Прибавляем ${second}.`,{x,s});}}
+  result("fmt.Println(s)",ft?"Следующий case после fallthrough завершился. Без ещё одного fallthrough выполняться default не будет.":"По умолчанию Go завершает switch после выбранного case. В следующую ветку и default не переходит.",s,{x,s});break;
+ }
+ case "final-generic-local-type":{
+  const [a,d]=numbers;put("type UserID int","Объявляем новый именованный тип UserID, базовый тип — int. Это не alias через =, а отдельный тип.",{});put("x:=UserID("+a+")",`Явное преобразование создаёт значение UserID с числом ${a}.`,{x:a});
+  put("y:=int(x)+"+d,`Преобразуем x обратно в int, затем прибавляем ${d}. y имеет тип int.`,{x:a,y:a+d},`${a}+${d}=${a+d}`);result("fmt.Println(y)","Печатаем y.",a+d,{x:a,y:a+d});break;
+ }
+ case "final-bit-flags":{
+  const [a,shift,low,remove,mask,back]=numbers;const before=(a<<shift)|low,flags=before&~remove;put(c.split("\n")[0],"Сдвиг кладёт число в старшие биты. OR | добавляет младшие биты флагов: бит результата 1, если хотя бы один операнд имеет 1.",{flags:before},`(${bits(a)} << ${shift}) | ${bits(low)} = ${bits(before)}`);put("flags &^= "+remove,"&^ — bit clear: удаляет единичные биты правой маски, остальные оставляет. Это flags=flags & (^mask) в побитовом смысле.",{flags},`${bits(before)} &^ ${bits(remove)} = ${bits(flags)}`);result("fmt.Println(flags&"+mask+",flags>>"+back+")","AND с маской выделяет младшие флаги; >> сдвигает старшую часть вниз и извлекает исходное число.",`${flags&mask} ${flags>>back}`,{flags});break;
+ }
+ case "go-typed-nil":case "final-interface-nil-pointer":{
+  if(id==="final-interface-nil-pointer"&&!/var\s+\w+\s+\*/.test(c)){
+   const pointed=c.match(/v\.\(\*(\w+)\)/)?.[1];
+   const allocated=c.includes("new(");
+   if(allocated){
+    put("p:=new("+pointed+")","new(T) создаёт доступную ячейку с нулевым значением T и возвращает ненулевой указатель.",{p:"адрес новой ячейки"});
+    put("var v any=p","Присваиваем ненулевой указатель интерфейсу. Он хранит тип *"+pointed+" и адрес ячейки.",{p:"адрес новой ячейки",v:{тип:"*"+pointed,значение:"ненулевой адрес"}});
+    put("q,ok:=v.(*"+pointed+")","Динамический тип совпадает: ok=true, q получает тот же ненулевой указатель.",{q:"адрес новой ячейки",ok:true});
+    result("fmt.Println(v==nil,q==nil,ok)","v не nil, q тоже не nil, утверждение типа успешно.","false false true",{q:"адрес новой ячейки",ok:true});
+   }else{
+    put("var v any","Неинициализированный интерфейс не содержит ни динамического типа, ни значения. Сам v равен nil.",{v:null});
+    put("q,ok:=v.(*"+pointed+")","У nil-интерфейса нет динамического типа, поэтому утверждение не совпадает. Форма comma-ok возвращает нулевое значение указателя (nil) и false.",{v:null,q:null,ok:false});
+    result("fmt.Println(v==nil,q==nil,ok)","v равен nil, q тоже nil, ok=false.","true true false",{v:null,q:null,ok:false});
+   }
+   break;
+  }
+  const typed=/var\s+\w+\s+\*/.test(c),n=c.match(/var\s+(\w+)\s+error/),iface=id==="go-typed-nil"?(n?.[1]||"err"):"v";
+  const ptr=c.match(/var\s+(\w+)\s+\*([\w]+)/);
+  if(!typed){put(c.split("\n")[0],"Неинициализированный интерфейс error равен nil: нет ни динамического типа, ни динамического значения.",{[iface]:null});result(`fmt.Println(${iface}==nil)`,"Обе части отсутствуют, поэтому сравнение с nil даёт true.","true",{[iface]:null});break;}
+  put(`var ${ptr[1]} *${ptr[2]}`,`Указатель ${ptr[1]} не инициализирован: хранит nil, но имеет тип *${ptr[2]}.`,{[ptr[1]]:null});
+  put(`var ${iface} ${id==="go-typed-nil"?"error":"any"}=${ptr[1]}`,"Присваиваем указатель интерфейсу. Интерфейс теперь хранит динамический тип указателя и nil-значение; тип не исчезает.",{[ptr[1]]:null,[iface]:{тип:"*"+ptr[2],значение:null}});
+  if(id==="final-interface-nil-pointer"){put("q,ok:=v.(*"+ptr[2]+")","Type assertion сравнивает динамический тип с указанным *тип. Он совпадает, значит ok=true; само значение указателя по-прежнему nil.",{q:null,ok:true,v:{тип:"*"+ptr[2],значение:null}});result("fmt.Println(v==nil,q==nil,ok)","v не nil (тип есть), q равен nil, утверждение типа успешно.","false true true",{q:null,ok:true});}
+  else result(`fmt.Println(${iface}==nil)`,"Интерфейс с динамическим типом не равен nil, даже когда его динамическое значение — nil. Результат false.","false",{[iface]:{тип:"*"+ptr[2],значение:null}});break;
+ }
+ case "interface-assert-fail":case "interface-assert-ok":{
+  const ok=id==="interface-assert-ok",value=ok?numbers[0]:str(),n=ok?value:0;put(c.split("\n")[0],`any — пустой интерфейс. Хранит динамический тип ${ok?"int":"string"} и значение ${JSON.stringify(value)}.`,{v:{тип:ok?"int":"string",значение:value}});
+  put("n, ok := v.(int)",ok?"Динамический тип совпадает с int, возвращаем число и true.":"Динамический тип string не совпадает с int. Форма comma-ok не паникует, возвращает zero value int (0) и false.",{v:{тип:ok?"int":"string",значение:value},n,ok});
+  result("fmt.Println(n,ok)","Выводим полученное число и признак успешного утверждения типа.",`${n} ${ok}`,{n,ok});break;
+ }
+ case "struct-method-interface-copy":{
+  const [a,b]=numbers;put("x := S{X:"+a+"}","x — отдельное значение структуры с полем X.",{x:{X:a}});put("var v any = x","Присваивание значения структуры интерфейсу копирует структуру. В v сохранится копия поля X, а не адрес x.",{x:{X:a},v:{тип:"S",значение:{X:a}}});put("x.X = "+b,"Меняется поле исходной структуры, а сохранённая копия остаётся прежней.",{x:{X:b},v:{тип:"S",значение:{X:a}}});result("fmt.Println(v.(S).X,x.X)","Type assertion извлекает сохранённую структуру S; затем отдельно читается поле исходной x.",`${a} ${b}`,{x:{X:b},v:{тип:"S",значение:{X:a}}});break;
+ }
+ case "final-interface-equal":{
+  const [a]=numbers;put("var a any="+a+"; var b any=int64("+a+")","Две переменные интерфейсного типа содержат равные числа, но динамические типы различаются: int и int64.",{a:{тип:"int",значение:a},b:{тип:"int64",значение:a}});put("a==b","Равенство интерфейсов требует одинакового динамического типа и равных сравнимых значений. Типы различны — false.",{a:{тип:"int",значение:a},b:{тип:"int64",значение:a}});result("fmt.Println(a==b,a=="+a+")","Неприведённая целая константа в сравнении с any получает тип int. Он совпадает с типом и значением a, поэтому второе сравнение true.","false true");break;
+ }
+ case "go-runtime-escape":{
+  if(!t.id.includes("-gen-"))return [];
+  const [a]=numbers;put("x:="+a,"Внутри f создаётся локальное число x. В Go его время жизни не обязано ограничиваться кадром функции.",{x:a});put("return &x","Возвращаем адрес x. Компилятор обеспечит, что объект останется доступен, пока на него есть ссылка (escape analysis может разместить его в heap).",{x:a,p:"&x"});result("fmt.Println(*p)","После f() p хранит адрес всё ещё доступного x; разыменование читает его значение.",a,{p:"&x",x:a});break;
+ }
+ }
+ return frames;
+}
+function reviewedDeferFrames(t){
+ const c=t.code||"",id=t.templateId,n=numberList(c),frames=[];
+ const put=(code,note,state,calc="")=>frames.push({code,note,state:JSON.parse(JSON.stringify(state)),calc});
+ const result=(code,note,answer,state={})=>put(code,note,{...state,result:String(answer)});
+ switch(id){
+ case "go-defer":{
+  const [a,b,x]=n;
+  put(`defer fmt.Println(${a})`,"defer заранее регистрирует вызов, но тело вызова выполняется при выходе из функции. Первый вызов пока ничего не печатает.",{stack:[a],output:[]});
+  put(`defer fmt.Println(${b})`,"Регистрируем второй отложенный вызов. Defer выполняются в обратном порядке регистрации (LIFO).",{stack:[a,b],output:[]});
+  put(`fmt.Println(${x})`,"Обычный вызов без defer печатает сейчас.",{stack:[a,b],output:[x]});
+  result("Выход из функции","Сначала выполняется последний зарегистрированный defer, затем первый.",`${x}, ${b}, ${a}`,{stack:[],output:[x,b,a]});break;
+ }
+ case "go-defer-args":case "defer-closure":{
+  const [a,b]=n,closure=id==="defer-closure";put("x := "+a,"Начальное число x.",{x:a});
+  put(closure?"defer func(){ fmt.Println(x) }()":"defer fmt.Println(x)",closure?"Регистрируем вызов замыкания. Оно читает ту же переменную x, когда его тело выполнится.":"Аргумент fmt.Println(x) вычисляется в момент регистрации defer. Сохраняется копия числа, а не ссылка на x.",{x:a,deferred:closure?"замыкание":a});
+  put("x = "+b,"Обычное присваивание меняет x сейчас.",{x:b,deferred:closure?"замыкание":a});
+  result("Выход из функции",closure?"Замыкание выполняется сейчас и читает новое значение x.":"Отложенный fmt.Println использует ранее вычисленный аргумент, даже если x изменился.",closure?b:a,{x:b,output:[closure?b:a]});break;
+ }
+ case "go-defer-named":case "go-defer-unnamed":{
+  const named=id==="go-defer-named",initial=named?n[1]:n[0],delta=named?n[0]:n[1];
+  put("Вызов f()",named?"(x int) после списка параметров — именованный результат функции. x первоначально равен нулю.":"Локальный x создаётся в теле функции и не является именованным результатом.",{x:named?0:initial});
+  put("defer func(){x+="+delta+"}()","Регистрируем замыкание, которое увеличит x при выходе из f.",{x:named?0:initial,deferred:delta});
+  put(named?"return "+initial:"return x",named?`return сначала записывает ${initial} в именованный результат x.`:`return сначала копирует число ${initial} в неименованный результат. Далее выполнится defer, но сохранённая копия результата уже не является локальным x.`,{x:initial,output:initial});
+  put("Отложенное замыкание",named?`Увеличиваем именно именованный результат x: ${initial}+${delta}=${initial+delta}.`:`Меняем локальный x до ${initial+delta}; копия возвращаемого результата остаётся ${initial}.`,{x:initial+delta,output:named?initial+delta:initial});
+  result("fmt.Println(f())","Только после выполнения defer вызов f возвращает число вызывающему коду.",named?initial+delta:initial);break;
+ }
+ case "final-defer-recover":{
+  const [panicV]=n;
+  put("defer func(){if recover()!=nil{fmt.Print(...)} }()","Регистрируем отложенную функцию внутри f. Вызов recover в этой функции может перехватить panic той же горутины.",{output:[]});
+  put("panic("+panicV+")","panic немедленно прекращает обычное выполнение f и запускает отложенные вызовы.",{output:[],panicValue:panicV});
+  put("recover()!=nil","Отложенная функция получает ненулевое значение panic, условие true. Печатает caught и прекращает раскрутку паники; исходное выполнение f после panic не возобновляется.",{output:["caught"]});
+  result('fmt.Println("done")',"f спокойно возвращается вызывающему коду. Следующая строка main печатает done.","caught done",{output:["caught","done"]});break;
+ }
+ case "final-defer-arg-order":{
+  const [a]=n;let x=a;
+  put("x:="+a,"Создаём x. Функция f замыкает x, увеличивает его на 1 и возвращает новое значение.",{x});
+  x++;put("defer fmt.Println(f())",`Аргументы отложенного вызова вычисляются сейчас, поэтому f() уже выполняется и меняет x на ${x}. В defer сохраняется возвращённое число ${x}.`,{x,deferred:x});
+  put('fmt.Print(x," ")',"Обычный Print немедленно печатает текущее x и пробел.",{x,output:[x]});
+  result("Выход из функции","Отложенный Println получает ранее сохранённое число; f() больше не вызывается.",`${x} ${x}`,{x,output:[x,x]});break;
+ }
+ }
+ return frames;
+}
+Object.assign(REVIEWED_DOMAIN,{
+ "go-method-set":t=>["Method set — набор методов типа, который определяет реализацию интерфейса. T включает методы receiver T; *T включает методы с receiver T и *T.",`В приведённом коде метод ${t.code.match(/func\s*\(\*DB\)\s*(\w+)/)?.[1]} имеет receiver *DB. Интерфейс требует этот метод, поэтому DB как значение не реализует интерфейс, а *DB реализует. Автоматическое взятие адреса при вызове адресуемого значения не расширяет method set типа DB.`],
+ "go-errors-is":["fmt.Errorf с %w оборачивает ошибку, сохраняя исходный cause для Unwrap. Сравнение err.Error() проверяло бы текст, который может отличаться.","errors.Is(err, os.ErrNotExist) проходит по цепочке обёрток и учитывает предусмотренные семантические сравнения. Используй errors.As, когда нужно извлечь конкретный тип ошибки."],
+ "go-runtime-escape":t=>t.id.includes("-gen-")?null:["Go разрешает вернуть адрес локальной переменной. Компилятор выполняет escape analysis и обеспечивает время жизни объекта, если ссылка покидает функцию.","return &x возвращает указатель на число, который остаётся корректным для вызывающего. Объект может разместиться в heap, но решение о heap/stack зависит от компилятора, а не только от наличия указателя."],
+ "go-runtime-pprof":["CPU profile периодически измеряет, какие стеки были активны на CPU, и оценивает затраты процессорного времени по функциям.","Если RPS прежний, а CPU вырос, сравни CPU profiles до и после при сопоставимой нагрузке. Ищи функции с большим ростом времени; heap profile отвечает на другой вопрос — память."],
+ "runtime-gmp":["G — горутина (задача выполнения); M — системный поток; P — ресурс планировщика, нужный M для выполнения Go-кода.","M может выполнять G, когда у него есть P. Число P связано с GOMAXPROCS. Заблокированная на syscall M может передать P другой M; G и M не находятся в жёстком отношении один к одному."],
+ "runtime-gomaxprocs":t=>["GOMAXPROCS ограничивает число P, то есть число системных потоков, одновременно исполняющих обычный Go-код. Это не число созданных горутин и не предел всех OS threads.",t.id.includes("-gen-")?(()=>{const [p,g]=numberList(t.question);return `GOMAXPROCS=${p}, горутин ${g}. Максимум ${p} P способны одновременно исполнять Go-код, остальные готовые горутины ждут планирования; часть потоков может быть занята syscall/runtime.`})():"При GOMAXPROCS=4 может существовать больше 4 системных потоков, например из-за блокирующего syscall; одновременно обычный Go-код выполняется с ограниченным числом P."],
+ "runtime-heap":["Escape analysis — проверка компилятором того, может ли ссылка пережить вызов функции или стать доступной в другом месте. От этого зависит возможное размещение объекта.","go build -gcflags=-m выводит решения оптимизатора об escape/inlining. Строка «escapes to heap» означает решение компилятора для этой сборки; не делай вывод о фактических затратах памяти без измерений."],
+ "runtime-gc-goal":t=>["GOGC регулирует целевой прирост heap между сборами относительно живой памяти и GC roots. Меньшее значение обычно приводит к более частому сбору и меньшему heap goal.",t.id.includes("-gen-")?(()=>{const [live,gogc]=numberList(t.question);return `В упрощении из условия roots и GOMEMLIMIT исключены. Цель ≈ live + live×GOGC/100 = ${live}+${live}×${gogc}/100 = ${live*(1+gogc/100)} MiB. Это не точный размер запуска GC в реальном runtime.`})():"GOGC=100 при live heap 100 MiB даёт упрощённую цель около 200 MiB; при GOGC=50 около 150 MiB. Реальный расчёт учитывает roots, memory limit и работу pacer."],
+ "runtime-memory-limit":["GOMEMLIMIT — мягкая цель по памяти, управляемой Go runtime; GC пытается удержать её, увеличивая частоту сборок при необходимости.","Это не жёсткий предел RSS процесса: cgo, отдельные mmap, стек ОС и другие источники памяти могут не учитываться так же. Даже управляемая память может выйти за мягкий предел."],
+ "runtime-heap-profile":t=>["Heap/allocs-профили имеют несколько sample types. inuse_space — байты живых объектов, inuse_objects — число живых объектов; alloc_space/alloc_objects — накопленные объёмы и число выделений.",t.id.includes("-gen-")?(()=>{
+  const q=t.question;return q.includes("накопленный")?"Для большого накопленного объёма выделений выбираем alloc_space — байты с начала измеряемого периода/процесса согласно профилю.":q.includes("число выделенных")?"Для числа всех выделенных объектов — alloc_objects, не размер в байтах.":(q.includes("число удерживаемых")||q.includes("число живых"))?"Для числа удерживаемых объектов — inuse_objects, не их объём.":"Для роста удерживаемой памяти — inuse_space. Показывает объём объектов, остающихся живыми, а не общий churn.";
+ })():"Высокий alloc_space может означать много краткоживущих объектов, даже при невысоком inuse_space. Для утечки анализируй удерживаемые объекты и сравни снимки."],
+ "runtime-goroutine-profile":["Goroutine profile показывает стеки текущих горутин и места, где они ждут. Рост общего числа сам по себе не доказывает утечку памяти.","Сравни профили под нагрузкой и после завершения запросов. Повторяющиеся стеки с ожиданием канала, блокировки или I/O помогают найти причину незавершённых горутин; затем проверь жизненный цикл и отмену."],
+ "runtime-benchmark-alloc":t=>["go test -bench=. -benchmem запускает benchmarks и показывает средние B/op (байты выделенной памяти на операцию) и allocs/op (число выделений на операцию).",t.id.includes("-gen-")?(()=>{const [b,n]=numberList(t.question);return `Среднее ${b} B/op × ${n} операций = ${b*n} B накопленных выделений. Это не столько же удерживаемой памяти.`})():"B/op измеряет выделенные байты, allocs/op — число аллокаций. Сравнивай одинаковые режимы бенчмарка и не приравнивай эти метрики к живому heap."],
+ "runtime-slice-retention":t=>["Слайс содержит ссылку на базовый массив, len и cap. Пока малый подслайс достижим, исходный массив также остаётся достижимым независимо от len подслайса.",t.id.includes("-gen-")?(()=>{const [small,big]=numberList(t.question);return `Скопируй ${small} байт в новый отдельный небольшой массив: dst := make([]byte,len(src)); copy(dst,src). Затем убери все ссылки на прежний массив ${big} MiB. После этого GC может освободить его при сборе.`})():"Используй независимую копию make+copy или append в новый nil-слайс. Изменение только cap через полный slice-expression не отделяет backing array; GC освобождает массив лишь при отсутствии ссылок."],
+ "runtime-mutex-profile":["Contention — ожидание доступа к общей блокировке. Mutex profile показывает стеки, связанные с затратами ожидания на contended mutex (при включённой выборке).","Если CPU низкий, а запросы тормозят на блокировке, сними mutex profile и при необходимости block/goroutine profiles. Ищи большой суммарный wait time и длинные критические секции, а не оптимизируй CPU вслепую."],
+ "generic-constraint":["Constraint any допускает любой тип, включая слайсы, map и структуры без упорядочивающего сравнения. Операция в generic функции должна быть допустима для всех типов из множества constraint.","Оператор < не гарантирован для any. Ограничь множество упорядочиваемыми типами, например ~int | ~string или cmp.Ordered, если это соответствует задаче."],
+ "generic-comparable":["Ключ map требует равенства, потому что map должна отличать один ключ от другого. comparable ограничивает допустимые типы правилами сравнимости Go.","Слайсы, map и функции не сравниваются друг с другом оператором ==, а структура с несравнимым полем тоже несравнима. Для generic карты K comparable. Интерфейсные ключи имеют дополнительные ограничения на динамические значения."],
+ "generic-underlying":t=>["~T в constraint означает все типы, underlying type которых T, включая сам T и определённые пользователем типы с этим базовым типом.",t.id.includes("-gen-")?(()=>{const type=t.question.match(/type ID (\w+)/)[1];return `ID определён на основе ${type}. interface{ ~${type} } примет и ID, и обычный ${type}; простое ${type} в type set не включает отдельный определённый ID.`})():"type UserID int создаёт новый именованный тип; ~int в constraint включает UserID и int."],
+ "generic-union":["Union в constraint объединяет множества типов. Вертикальная черта | здесь означает «или» в описании типов, а не побитовое OR значения.","interface{ ~int | ~int64 } допускает int, int64 и определённые на их основе типы. В теле функции можно применять лишь операции, доступные всем этим типам."],
+ "generic-inference":["Generic функция с [T any] получает параметр типа T. Если T можно вывести из типов обычных аргументов, писать [T] при вызове не требуется.","У Identity(42) аргумент — неприведённая целая константа, при таком вызове выводится int. Identity[int](42) явно указывает тот же T. Вывод возможен, когда компилятору хватает информации."],
+ "generic-zero":t=>["var z T объявляет значение типа T без явной инициализации. Go присваивает ему zero value фактического типа.",t.id.includes("-gen-")?(()=>{const typ=t.question.match(/T=([^?]+)/)[1];const values={"int":"0","string":'""',"bool":"false","*int":"nil"};return `В этой позиции T=${typ}. Нулевое значение этого типа — ${values[typ]??"nil"}.`})():"Поэтому var zero T работает при constraint any: не нужно придумывать универсальную константу. Например, int → 0, bool → false, string → пустая строка, указатель → nil."],
+ "generic-type-set":["Basic interface содержит методы и может быть типом обычной переменной. Non-basic interface с элементами type set используется как constraint.","Интерфейс с ~int | ~string задаёт допустимые типы generic-параметра; объявлять обычную переменную такого интерфейсного типа Go не позволяет."],
+ "generic-methods":["В Go можно объявить generic тип и его методы, использующие параметры типа receiver. Но методы не могут объявлять собственный новый список type parameters.","func (s Service) Get[T any]() T не компилируется. Используй generic функцию Get[T](s Service) либо generic тип Service[T], если параметр относится к состоянию всего типа."],
+ "generic-slice-type":["Если generic функция принимает просто []E и возвращает []E, результат теряет определённый именованный тип вроде type IDs []int.","Объяви параметры S ~[]E, E any, принимай S и возвращай S. S сохраняет фактический тип слайса, а E даёт тип элемента; например, вызов с IDs возвращает IDs."],
+ "generic-tradeoff":["Generics удобны, когда один алгоритм работает одинаково над типами (например, фильтрация или поиск в слайсе), а различается только тип данных.","Интерфейс с методами подходит, когда разные реализации ведут себя по-разному и вызывающему нужен контракт поведения (Storage.Save). Не усложняй код параметрами типов, если обычный интерфейс уже описывает задачу."]
+});
+function reviewedMemoryFrames(t){
+ const topics=["Go · Указатели","Go · Слайсы","Go · Map","Go · Структуры","Go · Циклы","Go · Функции"];
+ if(!topics.includes(t.topic))return [];
+ const id=t.templateId,c=t.code||"",nums=numberList(c),frames=JSON.parse(JSON.stringify([extraTaskFrames(t),pointerTrace(t),sliceTaskFrames(t),mapStructFrames(t),loopFunctionFrames(t)].find(f=>f.length)||[]));
+ if(!frames.length)return [];
+ const fmt=a=>"["+a.join(" ")+"]";
+ const state=()=>frames.at(-1).state||{},vars=()=>frames.at(-1).vars||{},refs=()=>frames.at(-1).refs||{};
+ const row=name=>frames.at(-1).rows?.find(r=>r.name===name)?.values;
+ const arr=()=>c.match(/\[\]int\{([^}]+)\}/)?.[1].split(",").map(Number);
+ const note=(i,text,calc)=>{if(frames[i]){frames[i].note=text;if(calc)frames[i].calc=calc}};
+ const terminal=(answer,why,extra={})=>{
+  const last=frames.at(-1);frames.push({...JSON.parse(JSON.stringify(last)),code:c.split("\n").findLast(line=>line.includes("fmt.Print"))||"Результат выполнения",note:why,calc:String(answer),state:{...last.state,...extra,result:String(answer)}});
+ };
+ switch(id){
+ case "ptr-copy":note(0,`x — обычная переменная типа int, содержит ${nums[0]}.`);note(1,"&x означает взять адрес ячейки x, p хранит этот адрес (тип *int).");terminal(`${vars().x} ${vars().old}`,"x изменился через *p, а old — независимая копия старого числа.");break;
+ case "ptr-alias":note(1,"p получает адрес ячейки x. Присваивая q := p, копируем адрес; создавать вторую ячейку с числом не нужно.");terminal(`${vars().x} ${vars().x} ${vars().x}`,"x, *p и *q читают одну ячейку памяти.");break;
+ case "ptr-redirect":terminal(`${vars().y} ${vars().x}`,"Изменение адреса p не перемещает q. Теперь *p читает y, *q — x.");break;
+ case "ptr-add":{
+  const add=Number(t.question.match(/Прибавить (\d+)/)[1]),initial=vars().x;
+  frames.push({code:t.answers[0],note:`*p — сама переменная по адресу, а p — адрес. += прибавляет число к прежнему значению x. Адрес указателя остаётся тем же.`,vars:{x:initial+add},refs:{p:"x"},calc:`${initial}+${add}=${initial+add}`,state:{result:t.answers[0]}});
+  break;
+ }
+ case "ptr-compare":terminal(`${refs().p===refs().q} ${vars().x===vars().y}`,"p==q сравнивает адреса различных ячеек; *p==*q сравнивает содержащиеся в них int. Это разные проверки.");break;
+ case "ptr-new":terminal(`${vars().x} ${vars()["new(int)"]}`,"new(int) создал отдельную ячейку с нулём и вернул адрес. После перенаправления p запись *p не касается x.");break;
+ case "ptr-local-reassign":terminal(`${vars().x} ${vars().y}`,"Параметр p получает копию адреса x. Перенаправление локального параметра на y не меняет адрес у вызывающего; запись через *p меняет y.");break;
+ case "combo-copy-mutate":terminal(`${vars().value} ${vars().old}`,"Сохранили копию старого числа, затем изменили исходную ячейку через p. Обе переменные содержат различные значения.");break;
+ case "final-ptr-double":terminal(`${vars().x} ${vars().x}`,"q указывает на p, *q — адрес x, **q — число в x. После += изменение видно через x и *p.");break;
+ case "final-ptr-swap":terminal(`${vars().x} ${vars().y}`,"Go сначала читает оба правых значения адресов, затем присваивает их. p теперь указывает на y; меняется y, не x.");break;
+ case "final-ptr-nil":terminal(`${refs().p===null} ${vars().x}`,"p = nil обнуляет только адрес p. Копия адреса q по-прежнему ведёт к x; разыменование q безопасно в этой задаче.");break;
+ case "final-array-pointer":terminal(fmt(row("a")),"&a — адрес массива целиком. p[1] в Go эквивалентно (*p)[1], поэтому меняется элемент исходного массива.");break;
+ case "slice-index":terminal(t.answers[0],"Индексы идут с 0 до len(nums)-1 включительно. Последний индекс, а не само значение, — len(nums)-1.",{ });break;
+ case "slice-make":{
+  const m=c.match(/make\(\[\]int,\s*(\d+),\s*(\d+)\)/),length=+m[1],cap=+m[2];
+  note(0,`make создаёт доступные элементы, заполненные нулями: len=${length}. cap=${cap} — доступный резерв от начала слайса; элементы за пределами len нельзя читать по индексу.`);terminal(`${fmt(row("s"))} ${length} ${cap}`,"fmt.Println(s) печатает только доступные len элементов; len и cap показываются отдельными числами.");break;
+ }
+ case "slice-append":case "slice-header":{
+  const initial=frames[0].rows[0].values.length;note(0,frames[0].note+" make заполняет доступные элементы int нулями; резерв cap не входит в len.");
+  terminal(id==="slice-header"?`${row("s").length} ${row("t").length}`:fmt(row("s")),id==="slice-header"?"append вернул новый заголовок t. Сам заголовок s не меняется: его длина по-прежнему "+initial+".":"Результат append присвоен обратно s: его длина увеличена, добавленное число видно при чтении.");break;
+ }
+ case "slice-offset":terminal(fmt(row("s")),"t := s[1:] создаёт подслайс общего массива. t[0] — та же ячейка, что s[1]; присваивание изменило исходный s.");break;
+ case "slice-grow":case "array-copy":terminal(fmt(row("s")),id==="slice-grow"?"Свободной ёмкости не было, поэтому Go выделил новый массив для t; запись в t[0] не меняет старый массив.":"Присваивание массива копирует его элементы в отдельное значение. Изменения t не затрагивают s.");break;
+ case "slice-copy-independent":terminal(`${fmt(row("a"))} ${fmt(row("b"))}`,"make выделил независимое место для b, copy перенёс числа, поэтому запись b[0] не изменяет a.");break;
+ case "slice-copy-short":{
+  const a=frames[0].rows[0].values,b=frames[1].rows.find(r=>r.name==="b").values,n=Math.min(a.length,b.length);
+  note(2,`copy(b,a) возвращает min(len(b), len(a)) = min(${b.length},${a.length}) = ${n}. Копирует только существующие элементы. Ёмкость cap не увеличивает число копируемых значений.`,`n = ${n}`);
+  terminal(`${fmt(row("b"))} ${n}`,"Длина b остаётся прежней, n хранит количество реально скопированных элементов.");break;
+ }
+ case "slice-cap-limit":terminal(fmt(row("a")),"a[:1:1] ограничивает не только длину, но и cap до 1. При append второго элемента создаётся независимый массив; запись b[0] уже не затрагивает a.");break;
+ case "slice-reuse":terminal(`${fmt(row("a"))} ${fmt(row("b"))}`,"a[:1] ограничивает длину, но сохраняет ёмкость. append использует прежний массив и перезаписывает второй элемент; длины a и b различаются.");break;
+ case "slice-append-param":terminal(`${fmt(row("a"))} ${row("a").length}`,"Функция получила копию заголовка a. Её append записал в общий массив, но новый len сохранился только в локальном s. После выхода len(a) всё ещё 1.");break;
+ case "combo-filter":for(let i=1;i<frames.length;i++){const value=arr()[i-1];note(i,`id = ${value}; условие id > 0 равно ${value>0}. ${value>0?"append добавляет ID в result.":"Ветка пропущена."} Исходный ids не изменяется.`)}terminal(fmt(row("result")),"result — отдельный слайс положительных ID; длина исходного ids не меняется.");break;
+ case "go-nil-slice-append":terminal(`true false ${row("s").length}`,"var s []int даёт nil-слайс. append допустим на nil и создаёт массив. После добавления одного элемента s != nil и len(s)=1.");break;
+ case "go-clear-slice":terminal(`${fmt(row("s"))} ${row("s").length}`,"clear(s[1:]) обнуляет элементы начиная с индекса 1, но не удаляет их и не меняет длину исходного слайса.");break;
+ case "go-copy-overlap":{
+  const a=frames[0].rows[0].values;note(1,`Источник s[:3] содержит ${fmt(a.slice(0,3))}; получатель s[1:] — индексы 1–3. Диапазоны перекрываются. copy гарантирует перенос исходных значений, будто сначала сохранили их в отдельном буфере, а не читаем уже перезаписанные числа.`);
+  terminal(fmt(row("s")),"Первая ячейка остаётся неизменной, затем идут три исходных числа. Длина не изменилась.");break;
+ }
+ case "combo-slice-clone":note(0,"make([]int,len(src)) выделяет новый массив с доступными элементами, заполненными нулями.");note(1,"copy(dst,src) читает исходные int и записывает их в независимую память dst.");terminal(`${fmt(row("src"))} ${fmt(row("dst"))}`,"Меняется только первый элемент dst, исходный src не затронут.");break;
+ case "slice-nil-empty":{
+  const cap=Number(c.match(/make\(\[\]int,0,(\d+)\)/)[1]);terminal(`true false 0 ${cap}`,"nil-слайс a не имеет базового массива; b создан через make с нулевой длиной и заданной ёмкостью, поэтому b не nil. Оба выглядят пустыми при печати.");break;
+ }
+ case "final-slice-reslice":terminal(`1 ${row("u")[1]}`,"Граница s[:1] меняет len(t), но cap остаётся прежним. u:=t[:2] расширяет представление в пределах cap. len(t) остаётся 1, u[1] читает второй элемент общего массива.");break;
+ case "final-slice-delete":terminal(fmt(row("s")),"s[:1] оставляет элемент с индексом 0. s[2:] содержит элементы после удаляемого индекса 1; ... передаёт их в append. Получаем длину 3, а прежняя ячейка за len больше не входит в вывод.");break;
+ case "map-count":note(1,`Ключ "go" уже есть. Его значение ${frames[0].state.m.go} увеличивается на 1.`);terminal(`${state().m.go} ${state().m.sql}`,"Читаем счётчики для go и sql. Отсутствующий int прочитался бы как 0, но ++ сохранил его новое значение 1.");break;
+ case "map-ok":terminal(`${state().v} ${state().ok}`,"v — значение, ok — факт наличия ключа. Нулевое значение может быть реально записано; только ok отличает его от отсутствующего ключа.");break;
+ case "map-delete":terminal(`${state().v} ${state().ok} ${state().len}`,"delete убирает запись полностью. Чтение удалённого ключа даёт ноль типа int и false, а len считает оставшиеся реальные ключи.");break;
+ case "map-alias":terminal(`${state().M.x} ${state().M.x}`,"a и b обращаются к общей таблице. После записи через b оба чтения возвращают новое число.");break;
+ case "map-nil-read":terminal(`${state().v} ${state().ok} ${state().len}`,"Читать nil map безопасно: отсутствующий int даёт 0 и false, длина nil map 0. Писать в nil map нельзя без инициализации.");break;
+ case "go-clear-map":terminal(`${Object.keys(state().M).length} ${Object.keys(state().M).length}`,"clear(q) удаляет все записи из общей таблицы, поэтому обе map пусты, но не превращаются в nil.");break;
+ case "map-struct-value-copy":terminal(`${state().m[1].N} ${state().s.N}`,"Из map получена отдельная структура. Меняется s.N; m[1].N остаётся старым, потому что копию не записали обратно.");break;
+ case "map-pointer-field":terminal(`${state().S.N} ${state().S.N}`,"Из map получен указатель на общий объект. Go автоматически разыменовывает s.N; поэтому m[1].N и s.N читают одно поле.");break;
+ case "final-map-set":terminal(`${state().len} ${state().ok}`,"map[int]struct{} используется как set. Повторная запись по старому ключу не увеличивает len. _,ok игнорирует значение и проверяет наличие ключа.");break;
+ case "combo-frequency":for(let i=1;i<frames.length;i++){const s=frames[i].state,old=frames[i-1].state.counts[s.word]||0;note(i,`word=${s.word}; если ключа ещё нет, чтение int вернёт 0. Увеличиваем только счётчик данного слова.`,`${old}+1=${s.counts[s.word]}`);}terminal(JSON.stringify(state().counts),"После обхода map содержит частоту каждого слова. Одинаковое слово обновляет уже существующий ключ.");break;
+ case "struct-copy-slice":terminal(`${fmt(state().A)} ${fmt(state().A)}`,"Копируются поля структуры, включая заголовок слайса. Оба заголовка ссылаются на один backing array, поэтому изменение через b видит и a.");break;
+ case "go-struct-array-copy":terminal(`${fmt(state().x.A)} ${fmt(state().y.A)}`,"Массив — значение, поэтому копируется целиком вместе со структурой. x.A независим от y.A.");break;
+ case "go-struct-pointer-copy":terminal(`${state().x} ${state().x}`,"Копия структуры содержит тот же адрес x. *v.P меняет x, *u.P читает изменённое число.");break;
+ case "final-struct-embed":terminal(`${state()["x.N"]} ${state()["x.Base.N"]}`,"Item имеет собственное N и встроенную Base с отдельным N. x.N выбирает собственное поле, x.Base.N — вложенное.");break;
+ case "go-method-value":case "go-method-pointer":terminal(String(state().u.Name??state().u.N),id==="go-method-value"?"Receiver User получает копию структуры. Метод меняет поле локальной копии; исходный u после вызова не изменён.":"Receiver *User получает адрес структуры u. При вызове адресуемого u Go автоматически использует &u; изменение через receiver видно вызывающему.");break;
+ case "loop-bound":{
+  const n=arr().length;note(0,"i=0 — первый индекс, i++ увеличивает его на единицу после итерации.");terminal(t.answers[0],`При len(nums)=${n} допустимы индексы 0…${n-1}. Когда i=${n}, условие i<len(nums) ложно, тело больше не выполняется.`);break;
+ }
+ case "loop-sum":case "range-index":case "combo-sum":case "go-variadic":{
+  const variadic=id==="go-variadic",indices=id==="range-index";
+  if(variadic)note(0,"sum — функция, xs — параметр типа []int. Внутри функции локальная сумма называется s и начинается с 0.");
+  for(let i=1;i<frames.length;i++){const f=frames[i],v=f.state.v,prior=frames[i-1].state.sum??frames[i-1].state.s;
+   note(i,indices?`range с одной переменной возвращает индекс i=${v}, не значение элемента. Прибавляем индекс к sum.`:`range с двумя переменными возвращает индекс и значение; _ игнорирует индекс. Прибавляем очередное v=${v} к ${variadic?"s":"sum"}.`,`${prior}+${v}=${f.state.sum}`);
+   if(variadic){f.code="s+=v";f.state={v,s:f.state.sum};}
+   else if(indices)delete f.state.v;else delete f.state.i;
+  }
+  if(variadic){frames[0].code="s:=0";frames[0].state={s:0};}
+  terminal(variadic?String(state().s):String(state().sum),"После последнего элемента range завершает цикл. Полученная сумма — итог накопления.",{});break;
+ }
+ case "range-value-copy":terminal(fmt(state().s),"v — отдельная копия числа из слайса. v += изменяет локальную переменную цикла, а не ячейку исходного s. Для изменения ячейки нужен s[i].");break;
+ case "loop-break":case "loop-continue":{
+  const stop=nums[3];for(let i=1;i<frames.length;i++){const f=frames[i],cur=f.state.i;note(i,cur===stop?id==="loop-break"?`i=${cur}: условие i==${stop} истинно. break полностью завершает цикл до sum += i.`:`i=${cur}: условие истинно. continue пропускает sum += i, но всё равно выполняет i++ перед следующей проверкой.`:`i=${cur}, условие остановки/пропуска ложно; прибавляем i к прежней сумме.`,cur===stop?"":`${frames[i-1].state.sum}+${cur}=${f.state.sum}`);}
+  terminal(String(state().sum),"Печатаем сумму накопленных индексов. Не учитываем итерации, где сработал break или continue.");break;
+ }
+ case "final-loop-label":case "final-loop-break-label":{
+  for(let i=1;i<frames.length;i++){const st=frames[i].state;note(i,frames[i].code.includes("outer")?`При i=${st.i}, j=${st.j} сработала ветка ${frames[i].code}. ${id==="final-loop-label"?"Переходим к следующей итерации внешнего цикла, внутренний j начинается заново.":"Завершаем внешний цикл вместе со вложенным."}`:`При i=${st.i}, j=${st.j} условие ложно; s++ добавляет одну единицу к счётчику.`);}
+  terminal(String(state().s),"Печатаем число фактически выполненных s++, а не число всех возможных итераций.");break;
+ }
+ case "fn-return":terminal(String(state().x),"add(x) получает копию int и возвращает увеличенное число. Вызов без присваивания игнорирует возвращаемое значение. Исходная x не меняется.");break;
+ case "fn-mutate":terminal(String(state().x),"Каждый add(&x) получает адрес одной и той же переменной. *x += внутри функции изменяет исходное число, следующий вызов читает новое значение.");break;
+ case "go-shadow-if":{
+  const inner=frames[1].state.inner,outer=state().x;note(1,`Внутри if x := создаёт новую переменную, отдельную от внешней. Печатается внутреннее x=${inner}; после закрытия блока оно недоступно.`);
+  terminal(`${inner} ${outer}`,"Первый Print был внутри блока и вывел локальное число с пробелом; второй Println вне блока читает неизменившееся наружное x.");break;
+ }
+ case "go-assign-if":terminal(String(state().x),"Оператор = не объявляет новую переменную. Внутри if присваиваем существующему x, поэтому новое число видно после выхода из блока.");break;
+ case "go-multiple-assign":terminal(`${state().x} ${state().y}`,"Обновление двух переменных выполняется после вычисления обеих правых частей. Выражение x+y использует исходные x и y.");break;
+ case "go-variadic-alias":terminal(fmt(state().a),"a... передаёт существующий слайс в вариативный параметр xs; Go не создаёт независимую копию его backing array. Изменение xs[0] видно через a.");break;
+ case "closure-state":{
+  const values=frames.slice(1).map(f=>f.state.x);terminal(values.join(" "),"f замыкает одну переменную x; каждый вызов изменяет её и возвращает новое число. Вызовы в аргументах Println выполняются слева направо.");break;
+ }
+ case "fn-closure-independent":{
+  const values=frames.slice(1).map(f=>f.state.returned);terminal(values.join(" "),"Каждый вызов makeCounter получил собственную копию параметра x, поэтому a() и b() изменяют разные захваченные ячейки. Последний a() продолжает состояние первого a().");break;
+ }
+ case "fn-range-capture-modern":case "fn-range-capture-assignment":terminal(state().captured.join(" "),id==="fn-range-capture-modern"?"При Go 1.22+ и объявлении v через := каждая итерация имеет собственную переменную. Замыкания возвращают числа своих итераций.":"Здесь v объявлена заранее, а range использует =. Обе функции захватили одну ячейку v, поэтому после цикла читают последнее присвоенное число.");break;
+ }
+ return frames;
+}
+function reviewedConcurrencyFrames(t){
+ const c=t.code||"",id=t.templateId,frames=[];
+ const put=(code,note,state,calc="")=>frames.push({code,note,state:JSON.parse(JSON.stringify(state)),calc});
+ const result=(code,note,answer,state={})=>put(code,note,{...state,result:String(answer)});
+ const cap=Number(c.match(/make\(chan int\s*,\s*(\d+)\)/)?.[1]||0);
+ const sends=Array.from(c.matchAll(/ch\s*<-\s*(-?\d+)/g),m=>Number(m[1]));
+ let buffer=[];
+ const send=v=>{buffer.push(v);put("ch <- "+v,"Есть свободное место в буфере, поэтому отправитель записывает число и может продолжить без ожидающего получателя.",{buffer,cap});};
+ switch(id){
+ case "mutex":case "combo-mutex":{
+  const count=numberList(t.question)[0],name=id==="mutex"?"counter":"count";
+  put("var mu sync.Mutex; var "+name+" int","Mutex — общий объект синхронизации, изначально разблокирован. Счётчик int без явного значения равен 0.",{[name]:0,mu:"свободен"});
+  put("mu.Lock()","Захватываем общую блокировку перед чтением и изменением. Другие горутины, которые используют тот же mu, ждут.",{[name]:0,mu:"захвачен"});
+  if(id==="combo-mutex")put("defer mu.Unlock()","Регистрируем отложенное освобождение mutex при любом обычном выходе из функции. Сейчас блокировка ещё удерживается.",{[name]:0,mu:"захвачен"});
+  put(name+" += "+count,"Операция += состоит из чтения, сложения и записи. Под общим lock другой участник не вмешивается в эту критическую секцию.",{[name]:count,mu:"захвачен"},`0+${count}=${count}`);
+  result("mu.Unlock()","Освобождаем mutex (при выходе из функции для defer). Другие участники могут продолжить.",id==="mutex"?t.answers[0]:count,{[name]:count,mu:"свободен"});break;
+ }
+ case "go-channel-close":case "channel-buffer-close":{
+  put(c.split("\n")[0],`Создаём открытый канал int с ёмкостью ${cap}. Буфер пуст.`,{buffer,cap,closed:false});
+  for(const v of sends)send(v);
+  put("close(ch)","Закрытие означает, что новых отправок больше не будет. Уже накопленные в буфере значения сохраняются; чтение не равно мгновенному удалению буфера.",{buffer,cap,closed:true});
+  if(sends.length){const value=buffer.shift(),names=id==="channel-buffer-close"?["x","ok1","y","ok2"]:["a","ok","b","ok2"];
+   put(names[0]+","+names[1]+" := <-ch",`Первая операция читает ранее отправленное число ${value}; ok=true означает, что значение реально получено.`,{buffer,[names[0]]:value,[names[1]]:true});
+   put(names[2]+","+names[3]+" := <-ch","Канал закрыт и пуст. Чтение немедленно возвращает zero value int (0) и false.",{buffer,[names[2]]:0,[names[3]]:false});
+   result(c.split("\n").at(-1),"Печатаем оба результата и признак реального получения в порядке чтения.",`${value} true 0 false`);
+  }else{put("v,ok:=<-ch","Закрытый пустой канал даёт 0 и false, а не panic. Отправка в закрытый канал вызвала бы panic.",{buffer,v:0,ok:false});result("fmt.Println(v, ok)","Выводим число и признак получения.","0 false",{v:0,ok:false});}
+  break;
+ }
+ case "go-channel-buffer":case "channel-len":{
+  put(c.split("\n")[0],`Создаём канал с capacity=${cap}; len(ch)=0, сообщений нет.`,{buffer,cap});
+  if(id==="go-channel-buffer"&&t.id.includes("-gen-")){
+   const k=Number(c.match(/j<\s*(\d+)/)[1]);
+   for(let j=0;j<k;j++){buffer.push(j);put("ch<-j",`j=${j}; условие j<${k} истинно. В буфере есть свободная ячейка, добавляем j. После этого j++.`,{buffer,cap,j});}
+   result("fmt.Println(len(ch),cap(ch))","Когда j достигнет границы, цикл окончится; len — занятые места, cap — вместимость.",`${buffer.length} ${cap}`,{buffer,cap});
+  }else{
+   for(const v of sends)send(v);
+   const v=buffer.shift();put("<-ch",`Чтение забирает первое число ${v} из FIFO-буфера. len(ch) уменьшается, cap не меняется.`,{buffer,cap});
+   result(c.split("\n").at(-1),id==="channel-len"?"Печатаем количество оставшихся элементов и полную вместимость.":"Печатаем число, которое только что прочитали из канала.",id==="channel-len"?`${buffer.length} ${cap}`:v,{buffer,cap});
+  }break;
+ }
+ case "go-channel-nil":case "conc-select-default":case "conc4-select-priority":case "channel-select-ready":{
+  if(!c.includes("select"))return [];
+  const nil=/var ch chan int/.test(c);
+  put(nil?"var ch chan int":"ch:=make(chan int,1)",nil?"Неинициализированный канал имеет значение nil: отправка и чтение из него никогда не готовы.":"Создан буферизированный канал; до отправки буфер пуст.",nil?{ch:null}:{buffer,cap});
+  if(nil&&cap)put("ch=make(chan int,1)","Присваиваем ch новый открытый канал. Теперь операции могут стать готовыми при наличии данных.",{buffer,cap});
+  for(const v of sends)send(v);
+  if(buffer.length){const v=buffer.shift();put("case v:=<-ch","В буфере уже есть значение, поэтому ветка чтения готова. default выбирается только когда ни одна коммуникационная ветка не готова.",{buffer,v});result("fmt.Println(v)","Читаем и выводим полученное из буфера число.",v,{v,buffer});}
+  else {const fallback=c.includes('fmt.Println("default")')?"default":Number(c.match(/default:\s*fmt.Println\((\d+)\)/)[1]);put("default","Нет ни одной готовой операции чтения/отправки. select выполняет default немедленно, а не ждёт.",{buffer});result("default: fmt.Println(...)","Печатаем значение из ветки default.",fallback);}
+  break;
+ }
+ case "channel-range-buffer":{
+  put(c.split("\n")[0],`Буфер ёмкостью ${cap} пуст.`,{buffer,cap});for(const v of sends)send(v);
+  put("close(ch)","Закрываем канал после отправок; все ранее отправленные числа остаются в буфере.",{buffer,closed:true});
+  let s=0;put("s:=0","Сумма изначально нулевая.",{s,buffer});
+  while(buffer.length){const v=buffer.shift(),old=s;s+=v;put("for v:=range ch { s+=v }",`range читает очередное накопленное значение ${v} и добавляет его к s.`,{s,v,buffer},`${old}+${v}=${s}`);}
+  result("fmt.Println(s)","Когда закрытый канал становится пустым, range завершается, не добавляя искусственный ноль. Печатаем сумму.",s,{s,buffer});break;
+ }
+ case "conc4-channel-happens-before":{
+  if(!c.includes("go func"))return [];
+  const x=Number(c.match(/x=(\d+)/)[1]);put("x:=0","x сначала равен 0; ch — канал для синхронизации, не передача числа x.",{x:0});
+  put("go func(){x="+x+";ch<-struct{}{}}()","Горутина сначала записывает новое значение x, затем отправляет сигнал через канал.",{x});
+  put("<-ch","Main не продолжит до соответствующей отправки. Отправка синхронизируется перед завершением получения; предшествующая запись x становится видимой main.",{x});
+  result("fmt.Println(x)","После сигнала читаем установленное значение. В этой задаче других записей нет.",x,{x});break;
+ }
+ }
+ return frames;
+}
+Object.assign(REVIEWED_DOMAIN,{
+ "go-context":["context.WithTimeout возвращает дочерний контекст и CancelFunc; дочерний отменяется при deadline или по cancel родителя.","В функции, владеющей новым контекстом, defer cancel() освобождает связанные ресурсы при выходе, даже если операция закончилась раньше deadline. Передавай ctx в операции, которые умеют реагировать на отмену."],
+ "go-race":["counter++ не является одной гарантированно атомарной операцией: она читает, прибавляет и записывает. Два незащищённых конкурентных доступа, где хотя бы один — запись, создают data race.","Две горутины могут прочитать одинаковое старое значение и затереть прирост друг друга. Защити все обращения одним mutex или используй atomic для простой независимой операции; проверь go test -race."],
+ "conc-waitgroup-add":t=>["WaitGroup хранит число зарегистрированных незавершённых работ. При нуле Wait имеет право сразу вернуться; Add(positive), когда счётчик равен нулю, должен предшествовать Wait.",t.id.includes("-gen-")?`До запуска всех worker вызови wg.Add(${numberList(t.question)[0]}). Каждый worker вызывает Done один раз. Тогда Wait увидит зарегистрированную работу, даже если goroutine ещё не запущена планировщиком.`:"Если Add внутри goroutine, main может выполнить Wait раньше, увидеть ноль и закончить. Регистрируй работу перед go, а не внутри запущенной goroutine."],
+ "conc-waitgroup-done":t=>["Done уменьшает счётчик зарегистрированных работ на 1. Wait ждёт нулевого счётчика; два Done за одну работу могут привести к panic.",t.id.includes("-gen-")?(()=>{const [n,done]=numberList(t.question);return `Зарегистрировано ${n}, завершено ${done}. Остаток ${n}−${done}=${n-done}. Wait вернётся, когда последний worker вызовет Done.`})():"В начале worker зарегистрируй defer wg.Done(): он сработает при обычном раннем return и нормальном завершении функции."],
+ "conc-channel-owner":["close сигнализирует, что новых отправок в канал больше не будет. Отправка в закрытый канал и повторное закрытие вызывают panic.","Когда producer несколько, ни один не должен закрывать канал, пока остальные могут отправлять. Координатор ждёт завершения всех producer (например, WaitGroup) и один раз закрывает канал. Consumer range дочитывает буфер и выходит."],
+ "conc-cancel-send":["Операция out <- result может ожидать получателя или свободное место в буфере. Если получатель перестал читать, сама по себе отмена контекста не разблокирует отправку.","select с отправкой и <-ctx.Done() ждёт готовность любого из условий. При отмене ветка Done позволяет завершить worker без зависания; если одновременно обе ветки готовы, select не гарантирует приоритет отмены."],
+ "conc-cancel-receive":["Чтение из открытого пустого jobs ждёт данные. Если рабочая горутина не слушает Done, cancel не прекращает это ожидание.","select с case v,ok := <-jobs и case <-ctx.Done(): return позволяет ждать либо данные, либо отмену. В ветке чтения проверь ok: закрытый канал возвращает zero value и false; не запускай обработку нулевой задачи."],
+ "conc-mutex-copy":["sync.Mutex хранит состояние блокировки. После первого использования его нельзя копировать: новая копия не является общей точкой синхронизации.","Если два объекта разделяют данные, но блокируют две копии mutex, они могут одновременно менять эти данные. Передавай структуру с mutex по указателю и используй методы с pointer receiver."],
+ "conc-rwmutex":["RWMutex допускает одновременных читателей через RLock, а writer через Lock требует эксклюзивного доступа.","Пока хотя бы один читатель удерживает RLock, writer ждёт. После освобождения всех текущих читателей writer может получить Lock; новые readers не должны бесконечно обгонять ожидающего writer. Для записи нельзя использовать RLock."],
+ "conc-atomic-invariant":t=>["Atomics гарантируют отдельную атомарную операцию. Несколько последовательных atomic Load/Add не становятся общей транзакцией над инвариантом.",t.id.includes("-gen-")?(()=>{const [start,,delta]=numberList(t.question);return `Оба Load прочитали ${start}; два Add(${delta}) по отдельности выполняются успешно. Итог ${start}+(${delta})+(${delta}) = ${start+2*delta}; проверка достаточности не была атомарной вместе со списанием.`})():"Два независимых atomic Load могут прочитать компоненты в разные моменты. Для согласованного снимка нескольких значений используй общий mutex, одно атомарное неизменяемое состояние или другой явно согласованный механизм."],
+ "conc-select-default":t=>t.code?null:["select ждёт, пока одна коммуникационная ветка будет готова, если нет default.","С default при отсутствии работы select немедленно выполняет ветку default. В бесконечном for это может стать busy loop, расходующим CPU. Для ожидания задачи или отмены убери пустой default либо добавь обоснованное ожидание."],
+ "conc-worker-pool":t=>["Worker pool — фиксированное число goroutine, которые берут задачи из очереди. Он ограничивает одновременно выполняемые операции, но не автоматически ограничивает всю входную очередь.",t.id.includes("-gen-")?(()=>{const [n,sec,workers]=numberList(t.question);return `${n} задач, ${workers} worker, каждая по ${sec} с. Полных/частичных волн ceil(${n}/${workers})=${Math.ceil(n/workers)}, минимальное время ${Math.ceil(n/workers)*sec} с при данных допущениях.`})():"При каждом worker, выполняющем одну задачу, максимальная конкурентность равна числу worker. Добавь ограничение backlog и понятную реакцию на перегрузку."],
+ "conc-context-value":["Context.Value несёт request-scoped данные, которые проходят через границы API: например trace ID, identity после проверки.","Не используй context как скрытый контейнер для обязательных параметров, глобального состояния или больших объектов. Выбирай собственный сравнимый тип ключа, избегая конфликтов строковых ключей."],
+ "conc-context-cancel":["CancelFunc закрывает Done соответствующего контекста и распространяет сигнал на дочерние контексты. Это уведомление, а не принудительное завершение горутины.","Worker должен проверять ctx.Done() или использовать функции, которые принимают и соблюдают ctx. Если вызываемая операция игнорирует cancel, она может продолжаться до своего завершения или таймаута."],
+ "conc4-once":t=>["sync.Once хранит признак выполненной инициализации и синхронизирует вызовы Do. Первый выполняет функцию, остальные ждут её завершения, затем пропускают тело.",t.id.includes("-gen-")?`При ${numberList(t.question)[0]} вызовах Do на одном экземпляре Once и успешном завершении функция исполнится 1 раз. Каждый вызывающий продолжит после её завершения.`:"Подходит, например, для ленивой инициализации общей конфигурации. Это не средство повторного запуска после ошибки."],
+ "conc4-once-panic":["Once.Do считает функцию вызванной даже если тело вызывает panic. Вызвавшая горутина получает panic, если его не перехватить.","Следующий Do того же Once не повторяет функцию. Если требуется инициализация с ретраями при ошибках, нужно отдельно проектировать жизненный цикл и состояние, а не рассчитывать на Once."],
+ "conc4-semaphore":t=>["Буферизированный канал можно использовать как семафор: отправка токена занимает slot (permit), получение токена освобождает его.",t.id.includes("-gen-")?(()=>{const [cap,n]=numberList(t.question);return `Ёмкость ${cap}, задач ${n}. Максимум min(${cap},${n})=${Math.min(cap,n)} удерживают разрешение; остальные ждут свободного места или предусмотренной отмены.`})():"Перед началом операции захвати токен через канал ёмкостью 5, после завершения обязательно верни его, например через defer. Это ограничивает число одновременно активных операций."],
+ "conc4-channel-happens-before":t=>t.code?null:["Happens-before — отношение, которое гарантирует видимость предшествующих действий между горутинами при синхронизации.","Если запись x выполняется до отправки, а другая горутина читает x после завершения соответствующего получения, отправка и получение создают связь синхронизации. При отсутствии других записей получатель увидит это значение."],
+ "conc4-close-broadcast":t=>["Чтение из закрытого канала всегда может завершиться немедленно (если буфер пуст, с zero value и false). Поэтому закрытие done удобно как одноразовый широковещательный сигнал.",t.id.includes("-gen-")?`Все ${numberList(t.question)[0]} ожидающих goroutine получают возможность продолжить после close(done). Это не отправка одного токена одному читателю.`:"Владелец один раз делает close(done); все ожидатели разблокируются. Повторный close вызывает panic, поэтому ответственность должна быть определена."],
+ "conc4-select-priority":t=>t.code?null:["Если несколько коммуникационных веток select готовы одновременно, Go выбирает одну псевдослучайно, без гарантии приоритета по порядку исходного кода.","Перемещение ветки отмены первой не гарантирует её выбора при одновременно готовом результате. Для строгого алгоритмического приоритета нужна отдельная проверка/логика согласования."],
+ "conc4-context-parent":t=>["Отмена распространяется от родителя к созданным от него дочерним контекстам. Обратного автоматического распространения нет.",t.id.includes("-gen-")?(()=>{const q=t.question;return q.includes("cancel родителя")?"Отменяется parent и оба ребёнка A, B.":q.includes("первого")?"Отменяется только A. parent и B остаются активны.":q.includes("второго")?"Отменяется только B. parent и A остаются активны.":"Отменяются A и B, но parent остаётся активным."})():"cancel(child) закрывает Done у child и его потомков; не закрывает Done у parent и соседнего ребёнка."],
+ "conc4-atomic-cas":["CompareAndSwap атомарно сравнивает текущее значение с ожидаемым и при равенстве заменяет его новым. Возвращает признак успеха.","Один участник увидит state=0 и атомарно изменит его на 1. Остальные CAS(0,1) обнаружат state=1 и вернут false, если никто больше не меняет состояние. Успешная операция 1."],
+ "conc4-sync-map":["sync.Map оптимизирована для определённых concurrent-паттернов, например редко меняющихся записей или независимых ключей. Это не универсально более быстрый вариант map+Mutex.","Операции Load/Store над отдельным ключом потокобезопасны, но не гарантируют атомарность произвольного изменения нескольких значений как единого бизнес-инварианта. Для него нужен отдельный согласующий механизм."],
+ "conc4-pool":t=>["sync.Pool — временное переиспользование объектов для уменьшения аллокаций. Runtime может удалить содержимое pool без предупреждения; Get может вернуть nil или вызвать New.",t.id.includes("-gen-")&&(/буфер|парсера/.test(t.question))?"Временный буфер или объект парсера можно воссоздать при промахе Pool, если потеря не влияет на корректность. Следует очищать объект перед повторным использованием.":"Единственную копию важного события, сессии или другого обязательного состояния нельзя хранить только в sync.Pool: объект может исчезнуть, и восстановить состояние будет неоткуда."],
+ "conc4-timer-stop":["Timer планирует событие после заданного интервала. Если нужное событие произошло раньше, timer больше не нужен.","Stop предотвращает ненужное будущее срабатывание, если timer ещё активен. Правила чтения/Reset зависят от типа timer и версии Go; управлять его жизненным циклом должен владелец."],
+ "conc4-goroutine-ownership":["Запущенная goroutine имеет собственный жизненный цикл и может пережить вызвавшую функцию. Без владельца непонятно, кто отменяет её и ждёт завершения.","Если worker продолжает использовать repository при shutdown, необходимо сначала отменить работу и дождаться выхода (например, через WaitGroup), потом закрыть используемые ресурсы. Определи владельца и контракт остановки."]
+});
+Object.assign(REVIEWED_LABS,{
+ "backend-lab-conc-workers":[
+ "Downstream допускает 20 одновременных вызовов. Создаём 20 worker или semaphore capacity 20. Остальные задачи ждут ограниченной очереди; не запускаем 10 000 сетевых вызовов одновременно.",
+ "Передаём context.Context в worker и downstream. При чтении задания, отправке результата или ожидании слота добавляем case <-ctx.Done(), чтобы операция могла завершиться при отмене.",
+ "Отправители завершают работу, координатор ждёт их через WaitGroup и единожды закрывает jobs. Consumer прекращает range после обработки накопленных заданий; закрывать jobs из случайного получателя нельзя."
+ ]
+});
+Object.assign(REVIEWED_DOMAIN,{
+ "go-test-race":["Race detector инструментирует выполняемый Go-код и обнаруживает конфликтующие конкурентные обращения к памяти без необходимой синхронизации.","go test -race ./... включает детектор гонок во всех тестируемых пакетах на поддерживаемой платформе. Успех проверяет только реально выполненные пути и не доказывает отсутствие всех гонок."],
+ "go-test-table":["Table-driven test — обычный тест, где входные данные и ожидаемые результаты собраны в слайс структур. Один цикл запускает одинаковую проверку для каждого случая.","Пример: cases = {empty, normal, boundary}, каждый хранит input и want. t.Run(tc.name, ...) даёт отдельное имя ошибки, а сравнение actual с want проверяет именно контракт. Не дублируем код теста для каждого входа."],
+ "test2-unit-integration":["Unit test с mock проверяет логику компонента при имитированных ответах. Mock не выполняет настоящий SQL и не воспроизводит ограничения и транзакционные эффекты PostgreSQL.","Для unique constraint, MVCC и rollback используй изолированную тестовую PostgreSQL с миграциями. Выполни реальную операцию и проверь данные и ограничения; unit-тесты остаются для чистой бизнес-логики."],
+ "test2-boundary":t=>{const [lo,hi]=numberList(t.question);return ["Граница определяет последнюю допустимую и первую недопустимую величину. Для закрытого диапазона [min,max] проверяем оба перехода.",`Нижняя: ${lo-1} невалидно, ${lo} валидно. Верхняя: ${hi} валидно, ${hi+1} невалидно. Именно эти четыре значения ловят ошибки < вместо <= и наоборот.`]},
+ "test2-regression":["Regression test фиксирует конкретный найденный дефект и его ожидаемое правильное поведение.","Сначала вызываем функцию с пустым слайсом и проверяем корректный результат/отсутствие panic. На старой версии тест должен упасть именно по воспроизведённой причине, после исправления пройти. Оставляем его в CI."],
+ "test2-fuzz":["Fuzzing генерирует много разных входов, начиная с небольшого набора seed. Для парсера полезно проверять свойства, а не только заранее известные строки.","Например, для любого byte slice parse либо возвращает корректный результат, либо ожидаемую ошибку, но не panic. Найденный минимизированный вход сохраняется как regression case. Успешный прогон не доказывает отсутствие всех проблем."],
+ "test2-parallel":["t.Parallel разрешает нескольким тестам исполняться параллельно. Если они меняют одну общую map/переменную, результаты могут зависеть от порядка и появиться race.","Вынеси тестовое состояние в отдельный fixture для каждого случая. Если общий ресурс нужен намеренно, используй согласованную синхронизацию и очистку; при необходимости не запускай эти тесты параллельно."],
+ "test2-clock":["Sleep привязывает тест к реальному времени и планировщику: тест ждёт, иногда становится flaky и не может точно контролировать границу TTL.","Передай clock/now function или подходящий управляемый механизм времени. Установи t0, создай ключ с TTL, перемести тестовые часы до и после deadline и проверь результат без реального ожидания."],
+ "test2-cleanup":["t.Cleanup регистрирует освобождение ресурса после завершения теста и всех его subtests. Cleanup выполняются в порядке, обратном регистрации.","Сразу после создания временного ресурса зарегистрируй t.Cleanup(func(){...}). Тогда очистка выполняется и при обычной ошибке теста через t.Fatal. Не полагайся только на код в самом конце теста."],
+ "test2-coverage":t=>["Coverage — какая доля измеряемых исполняемых инструкций была выполнена. Оно не знает, проверил ли тест результат, и не доказывает покрытие всех ветвей/сценариев.",t.id.includes("-gen-")?(()=>{const [n,covered]=numberList(t.question);return `Выполнено ${covered} из ${n} statement. Процент ${covered}/${n}×100% = ${covered/n*100}%.`})():"100% покрытия может быть при тестах без meaningful assertions, которые не ловят ошибки. Дополнительно проверяй граничные значения, инварианты, ошибки и конкуренцию."],
+ "test2-mock-contract":["Mock полезен для проверки важных взаимодействий, но ожидание всех внутренних вызовов связывает тест с деталями реализации.","Если контракт функции не изменился, тест должен проверять возвращаемое значение/ошибку и необходимые побочные эффекты. Количество SQL вызовов проверяй только когда оно является существенным требованием, например исключает N+1."],
+ "test2-http-test":["httptest.NewRequest создаёт запрос для handler; httptest.NewRecorder записывает статус, заголовки и тело, которые handler пишет в ResponseWriter.","Создай req и recorder, вызови handler.ServeHTTP(recorder, req), проверь recorder.Code, Header и Body. Для этого unit/integration уровня не нужен отдельный сетевой сервер."],
+ "last-test-contract-negative":t=>["Негативный тест подаёт данные, которые нарушают входной контракт, и проверяет ожидаемую ошибку, а не только отсутствие panic.",t.id.includes("-gen-")?(()=>{const [lo,hi]=numberList(t.question);return `API разрешает ${lo}…${hi} включительно. Ближайшие недопустимые значения: ${lo-1} и ${hi+1}. ${lo} и ${hi} сами валидны.`})():"Для положительного целого ID проверяй -1, 0, строку неверного формата, число за пределами типа и отсутствие обязательного параметра. Каждый случай должен соответствовать контракту статуса/ошибки."],
+ "last-test-race-repro":t=>["Отсутствие race report не гарантирует корректный бизнес-инвариант. Конкурентный тест должен проверять число успешных действий и состояние общего ресурса.",t.id.includes("-gen-")?(()=>{const [quota,n]=numberList(t.question);return `Квота ${quota}, запросов ${n}, каждый успех использует 1 единицу. Максимум min(${quota},${n})=${Math.min(quota,n)} успешных резервов; остаток не может стать отрицательным.`})():"Синхронно запусти несколько запросов и дождись завершения. Сверь successful<=quota и остаток=начальная квота−successful, а также пограничные ошибки."],
+ "last-test-idempotency-test":t=>["Идемпотентность consumer: повтор delivery того же event_id не должен повторять бизнес-эффект, если факт обработки уже был надёжно зафиксирован.",t.id.includes("-gen-")?`Одно событие доставлено ${numberList(t.question)[0]} раз. Первая успешная транзакция фиксирует эффект и event_id; следующие находят уже обработанный ID. Итого 1 эффект.`:"Передай одинаковый event_id дважды, разреши обе попытки и проверь один эффект в БД. Дополнительно проверь повтор после сбоя между записью и commit offset."],
+ "last-test-fault-injection":["Fault injection намеренно создаёт контролируемый отказ в выбранной точке. Для outbox важен разрыв между фактической отправкой и отметкой sent.","Сымитируй успешную отправку в брокер, затем ошибку сохранения sent; перезапусти publisher. Проверь повторную публикацию и идемпотентность consumer. Отдельно проверяй отсутствие потери ещё не отправленного события."],
+ "last-test-pagination-test":t=>["Keyset pagination должна иметь стабильный полный порядок. При одинаковом timestamp второй ключ, например id, исключает неоднозначность курсора.",t.id.includes("-gen-")?(()=>{const [n,page]=numberList(t.question);return `Записей ${n}, максимум ${page} на странице. Минимум непустых страниц ceil(${n}/${page})=${Math.ceil(n/page)}. Может понадобиться запрос пустой следующей страницы, если так устроен контракт окончания выдачи.`})():"Создай несколько строк с одинаковым timestamp и уникальными ID. Пройди все страницы, пока контракт говорит, что они закончились. Сверь полный набор с ожидаемым, проверь отсутствие дублей и пропусков."],
+ "last-test-auth-test":["Успешная аутентификация не означает доступ к любому объекту по известному ID. Сервер обязан проверять права на конкретный объект.","Создай объект B с ограниченным доступом и попытайся получить его токеном A, у которого нет права. Ожидай предусмотренный контрактом 403 или 404, без выдачи закрытых данных. Не проверяй только запрос без токена."],
+ "last-test-deadline-test":["Тест отмены не должен гадать, успела ли goroutine начать работу за случайный Sleep. Нужна управляемая граница.","Запусти операцию с context, дождись сигнала, что dependency достигла контролируемого ожидания, вызови cancel, затем дождись результата с ограниченным timeout. Проверь ожидаемую ошибку и отсутствие незавершённых worker."],
+ "last-test-benchmark-result":t=>["Отдельный короткий benchmark зависит от фоновой нагрузки, GC, частоты CPU и случайности. Сравнивай одинаковую конфигурацию и несколько прогонов.",t.id.includes("-gen-")?(()=>{const [a,b]=numberList(t.question);return `Было ${a} ns/op, стало ${b} ns/op. Во сколько раз меньше: ${a}/${b} = ${a/b}×. Это не абсолютное число сэкономленных наносекунд.`})():"Используй несколько измерений и сравни распределения, например benchstat. Учитывай также B/op и allocs/op, а не объявляй один быстрый прогон доказательством улучшения."]
+});
+Object.assign(REVIEWED_LABS,{
+ "backend-lab-test-payload":[
+ "Преобразование payload→DTO — чистая функция. Table-driven unit test покрывает ранее поддержанные типы, новый STICKER и некорректный/пустой payload; проверяет поля результата и ошибки.",
+ "SQL, constraint и миграции выполняются в настоящем PostgreSQL. Integration test поднимает изолированную БД, применяет миграции, выполняет запрос и сверяет данные, а не только вызов mock.",
+ "End-to-end или интеграционный сценарий создаёт сообщение, получает соответствующее событие и проверяет новый payload на стороне получателя. Включи идентификатор стикера, очистку тестовых данных и проверку регрессий старых типов."
+ ]
+});
+Object.assign(REVIEWED_DOMAIN,{
+ "ops-readiness":t=>["Readiness отвечает, может ли Pod сейчас принимать обычный трафик. Неуспешная readiness делает endpoint Pod неготовым, но сама по себе не перезапускает контейнер.",t.id.includes("-gen-")?`Из ${numberList(t.question)[0]} Pod один стал неготовым. При условиях задачи для обычного трафика остаётся ${numberList(t.question)[0]-1}. Остальные продолжают обслуживать запросы.`:"Например, приложение запустилось, но ещё прогревает кеш или не готово обслуживать запросы. Readiness исключает его из обычного Service traffic до восстановления готовности."],
+ "ops-liveness":t=>["Liveness отвечает, живо ли приложение настолько, что его стоит оставлять запущенным. После заданного числа последовательных неудач kubelet может перезапустить контейнер.",t.id.includes("-gen-")?`failureThreshold=${numberList(t.question)[0]}. Нужно ${numberList(t.question)[0]} последовательных неудач; промежуточный успех сбрасывает последовательность. Это не число запросов пользователей и не готовность Service.`:"Для необратимого зависания liveness подходит. Не следует использовать проверку всех внешних зависимостей без оценки, иначе отказ БД может вызвать массовый restart исправных API."],
+ "ops-startup":t=>["Startup probe защищает медленный запуск. Пока она не успешна, liveness и readiness не запускаются для этого контейнера; после успеха действуют обычные проверки.",t.id.includes("-gen-")?(()=>{const [period,n]=numberList(t.question);return `Грубый бюджет = periodSeconds × failureThreshold = ${period}×${n}=${period*n} секунд. Реальное расписание учитывает initialDelay, timeout и особенности kubelet.`})():"Настрой достаточный failureThreshold и periodSeconds для ожидаемого запуска; не увеличивай бесконечно обычный liveness timeout ради инициализации."],
+ "ops-requests":t=>["Requests — ресурсы, которые Pod заявляет для размещения scheduler. Limits влияют на ограничение использования; фактическое потребление может отличаться.",t.id.includes("-gen-")?(()=>{const [avail,req]=numberList(t.question);return `Доступно ${avail}m, запрос каждого Pod ${req}m. Помещается floor(${avail}/${req})=${Math.floor(avail/req)} Pod при отсутствии других ограничений.`})():"Scheduler сопоставляет requests Pod с доступными ресурсами узлов. Низкое текущее потребление не означает, что ещё один Pod поместится по requests."],
+ "ops-oom":["Cgroup memory limit ограничивает использование памяти контейнером. При превышении и невозможности удовлетворить выделение ядро может завершить процесс, Kubernetes покажет OOMKilled.","Сначала проверь метрики памяти до завершения, лимит, heap/goroutine profiles и характер нагрузки. Память процесса не равна Go heap; не увеличивай лимит вслепую, если есть рост удерживаемых объектов."],
+ "ops-rolling":t=>["Rolling update постепенно заменяет старые Pod новыми. maxUnavailable ограничивает допустимое число недоступных реплик, maxSurge — временные дополнительные реплики.",t.id.includes("-gen-")?(()=>{const [replicas,unavail]=numberList(t.question);return `Желаемых реплик ${replicas}, maxUnavailable=${unavail}. При заданных допущениях минимально доступных ${replicas}−${unavail}=${replicas-unavail}. Это целевой уровень rollout, не гарантия при внеплановой аварии.`})():"Deployment управляет ReplicaSet старой и новой версии и учитывает readiness. При корректных настройках часть старых Pod остаётся готовой, пока новые стартуют; это не автоматическая гарантия нулевого простоя."],
+ "ops-graceful":["SIGTERM — сигнал начать штатное завершение, а не мгновенное принудительное прекращение. Kubernetes позже может послать SIGKILL по истечении grace period.","Переведи Pod в состояние неготовности, прекрати принимать новую работу, дай текущим запросам завершиться с ограниченным timeout, останови фоновые worker, затем закрой зависимости. Не превышай выделенный grace period."],
+ "ops-hpa":t=>["HPA масштабирует workload на основе выбранной метрики и target. Если метрика не отражает узкое место, масштабирование не реагирует на реальную очередь.",t.id.includes("-gen-")?(()=>{const [replicas,metric,target]=numberList(t.question);return `Формула из условия: ceil(${replicas} × ${metric}/${target}) = ${Math.ceil(replicas*metric/target)} реплик. В реальном HPA действуют min/max replicas, стабилизация и особенности метрик.`})():"Consumer lag растёт при ожидании I/O и низком CPU. CPU-based HPA не видит перегрузку; возможна подходящая внешняя метрика lag или очереди с учётом partitions и лимитов downstream."],
+ "docker-image-container":t=>["Image — шаблон файловых слоёв и метаданных запуска. Container — запущенный или остановленный экземпляр этого образа со своим состоянием и writable layer.",t.id.includes("-gen-")?`Из одного image запущено ${numberList(t.question)[0]} контейнеров. Каждый имеет свой writable layer, значит создано ${numberList(t.question)[0]} независимых слоя; read-only слои могут быть общими.`:"Изменения файлов в обычном writable layer одного контейнера не становятся автоматически частью базового image и не видны writable layer другого контейнера."],
+ "docker-multistage":["Builder stage содержит Go toolchain, исходный код и зависимости, нужные для сборки. Runtime stage нужен только для исполнения готового бинарника и его runtime зависимостей.","COPY --from=builder переносит артефакт в финальный образ. Он меньше и содержит меньше ненужных пакетов; статическая сборка позволяет минимальный runtime, но сертификаты, timezone data или динамические библиотеки всё ещё могут понадобиться."],
+ "docker-cache":["Docker использует содержимое и предыдущие слои для кеширования сборки. Изменение раннего слоя часто инвалидирует последующие.","Сначала COPY go.mod go.sum и RUN go mod download; затем COPY исходников и build. Если меняется только .go файл, слой зависимостей сохраняется. При изменении go.mod зависимости загружаются заново."],
+ "docker-volume":["Writable layer связан с конкретным контейнером, а удаление контейнера удаляет его слой. Слой образа не подходит для сохранения новых данных приложения.","Монтируем отдельный volume в каталог PostgreSQL. Новый контейнер с тем же volume увидит данные. Удаление volume тоже удалит данные; для защиты от сбоя диска нужны резервные копии."],
+ "docker-ports":t=>["EXPOSE в Dockerfile документирует ожидаемый порт контейнера; сам по себе не добавляет публикацию порта на хосте. -p задаёт соответствие host:container.",t.id.includes("-gen-")?(()=>{const [host,port]=numberList(t.question);return `-p ${host}:${port} направляет обращения к порту хоста ${host} на ${port} контейнера. Приложение слушает порт контейнера ${port}.`})():"EXPOSE 8080 не делает host:8080 доступным. Для публикации нужен -p HOST:8080 или соответствующая настройка Compose; приложение должно слушать подходящий интерфейс."],
+ "docker-localhost":["У каждого обычного контейнера своё сетевое пространство. localhost обозначает сам контейнер, в котором работает клиент, а не соседнюю службу и не хост.","В Compose общей сети сервис PostgreSQL доступен по имени сервиса, например postgres:5432. Если приложение использует localhost:5432 из своего контейнера, оно пытается найти БД у себя."],
+ "docker-signal":["Контейнер получает сигнал завершения, обычно SIGTERM, своему главному процессу PID 1. Shell-form может запустить посредник shell, который не передаст сигнал приложению ожидаемым способом.","Exec-form ENTRYPOINT [\"/app\"] запускает бинарник непосредственно, поэтому он может обработать SIGTERM и выполнить graceful shutdown. Для shell-wrapper используй exec и корректную передачу сигналов."],
+ "docker-nonroot":["Root внутри контейнера имеет больше привилегий над его файловой и процессной средой. Изоляция контейнера снижает риски, но не делает root безвредным.","Если сервис не требует root, настрой USER с ограниченными правами, владение нужными файлами и портом. Это принцип минимальных привилегий и уменьшает возможный ущерб при компрометации."],
+ "docker-secret-build":["ARG и ENV не предназначены для секретов. Значения могут сохраниться в истории, metadata, логах или слоях.","Для BuildKit используй secret mount, передавая секрет только конкретному RUN. Не копируй его в итоговый слой и не выводи в лог. Проверь итоговый image и отзывай утёкшие credentials."],
+ "docker-pin":["Тег image — изменяемое имя, которое registry может перенаправить на другой manifest. Digest идентифицирует конкретное содержимое.","FROM image@sha256:... фиксирует базовую версию, делая вход сборки стабильнее. Это не делает автоматически воспроизводимыми остальные зависимости; digest следует обновлять осознанно при исправлениях уязвимостей."],
+ "goarch-consumer-interface":["В Go интерфейс реализуется неявно. Потребитель обычно лучше знает, какие именно операции нужны ему от зависимости.","Если use case должен читать пользователя по ID, объяви небольшой contract, например UserReader с Get. Хранилище реализует его, не импортируя бизнес-пакет для декларации implements. Учитывай реальные модульные границы."],
+ "goarch-constructor":["Dependency injection — передать объекту зависимости явно, а не создавать их скрыто внутри бизнес-метода.","Например NewService(repo Repository,pub Publisher) возвращает сервис, который хранит эти зависимости. В production передаём реальные реализации, в тесте — fake. Конструктор может проверять обязательные параметры."],
+ "goarch-handler":["Handler работает на границе протокола: декодирует HTTP/gRPC запрос, устанавливает контекст, проверяет формат и переводит результат в ответ.","Use case реализует бизнес-правило, repository — доступ к хранилищу. Разделение позволяет проверить правила без HTTP и БД, а одна бизнес-операция используется разными transport."],
+ "goarch-tx-boundary":["Транзакция должна покрывать весь инвариант: изменение заказа и запись outbox должны либо сохраниться вместе, либо откатиться вместе.","Use case задаёт границу операции и вызывает repository/publisher-outbox в одном transaction mechanism. Два самостоятельных commit внутри разных методов могут оставить заказ без события. Внешняя публикация после commit выполняется отдельно."],
+ "goarch-domain-error":["SQL driver может вернуть sql.ErrNoRows или свою ошибку хранения. Transport не должен зависеть от деталей реализации хранилища.","Repository/service преобразует отсутствие записи в стабильную ошибку, например ErrNotFound. HTTP handler сопоставляет errors.Is(err,ErrNotFound) с подходящим статусом; изменение driver не меняет внешний контракт."],
+ "goarch-package-cycle":["Go не разрешает циклы импортов. Если service импортирует repository, а repository — service, граф зависимостей содержит цикл.","Выдели нужный интерфейс у потребителя и вынеси общие типы в подходящий независимый пакет; конкретный repo собирается в main. Не решай цикл механическим переносом всего в utils: сохраняй понятное направление зависимостей."],
+ "goarch-config":["Обязательные настройки следует проверить при запуске, до readiness/приёма трафика.","Если DSN отсутствует, сервис должен завершиться с безопасным сообщением или оставаться неготовым согласно контракту. Не начинай принимать запросы, чтобы позже получать одинаковые ошибки при каждом обращении к БД."],
+ "goarch-composition":["Composition root — место, где конкретные реализации создаются и связываются в рабочее приложение.","В main/bootstrap читаем конфиг, создаём DB pool, repository, service, HTTP handler. Business package не должен сам выбирать production DSN или конкретный SDK; тесты могут собрать иную композицию."],
+ "goarch-adapter":["Adapter переводит контракт одной системы в контракт, необходимый другой. Бизнес-сервису нужен, например, метод Charge(ctx, request), а не вся поверхность SDK.","В адаптере вызываем внешний SDK, преобразуем запрос и ошибки в собственный стабильный интерфейс. При изменении SDK меняется адаптер, а правила оплаты и его тесты могут остаться прежними."],
+ "goarch-decorator":["Decorator реализует тот же интерфейс, что исходная зависимость, и добавляет поведение вокруг делегирования.","Например timedRepository.Get сохраняет start, вызывает wrapped.Get, записывает длительность и возвращает тот же результат/ошибку. Use case продолжает зависеть от прежнего Repository."],
+ "last-go-strategy":["Strategy — выбор взаимозаменяемого алгоритма за общим небольшим контрактом.","Правила доставки можно представить как функцию Calculate(order) или интерфейс, реализованный Pickup и Courier. Выбор зависит от типа заказа, а вызывающий код не содержит один большой switch с расчётами разных правил."],
+ "last-go-factory":["Factory или composition root выполняет выбор конкретной реализации при сборке приложения, а потребитель использует понятный контракт.","Если config указывает postgres, строим PostgresStorage; для теста может быть memory Storage. Выбор и ошибки создания происходят явно при запуске, а не внутри каждого бизнес-запроса."],
+ "last-go-functional-options":["Functional options задают дополнительную конфигурацию функциями, например WithTimeout или WithLogger.","NewClient сначала создаёт разумные defaults, затем применяет переданные options. Это удобно, когда несколько настроек необязательны; обязательные зависимости лучше оставить явными параметрами."],
+ "last-go-interface-size":["Каждый метод интерфейса — часть контракта, которую должны удовлетворять реализации и fake. Широкий интерфейс заставляет маленький use case зависеть от ненужных операций.","Если нужен только GetUser, объяви интерфейс UserReader с GetUser. Существующий большой repository, реализующий этот метод, подойдёт автоматически; тестовая замена реализует единственный нужный метод."],
+ "last-go-domain-invariant":["Инвариант — правило, которое должно быть верно независимо от пути входа в систему. Здесь cancelled → paid запрещён.","Проверка только в HTTP handler не защищает gRPC, фоновые worker и другие API. Общая доменная операция/use case проверяет переход; конкурентные изменения защищаются транзакцией/условной записью при необходимости."],
+ "last-go-dto-version":["DTO — данные транспортного контракта, например protobuf message. Доменные входы описывают то, что нужно бизнес-операции.","Handler/adapter преобразует v1/v2 DTO в один доменный input и обратно. Переименование поля или добавление версии API не требует переписывать правила, пока их смысл не изменился."],
+ "last-go-shutdown-order":["При shutdown зависимость должна оставаться доступной, пока работа, которой она нужна, не завершилась.","Прекрати принимать запросы; дождись активных handlers и worker в пределах deadline; затем закрой DB pool и другие ресурсы. Иначе незавершённый запрос получит ошибку из-за преждевременно закрытой БД."],
+ "last-go-context-signature":["Context передаёт deadline, отмену и request-scoped данные между функциями и сервисами.","Обычная Go сигнатура: func (s *Service) Get(ctx context.Context,id ID)...; ctx первым аргументом передаём в SQL/RPC. Не храни request context в долгоживущем объекте и не заменяй parent на Background без причины."]
+});
+Object.assign(REVIEWED_LABS,{
+ "backend-lab-docker-compose":[
+ "Image содержит слои с бинарником и runtime-файлами, а container — запущенный экземпляр этого шаблона.",
+ "Сервисы общей Compose-сети находят друг друга по имени сервиса. API подключается к postgres:5432; localhost внутри API-контейнера означает сам API.",
+ "Именованный volume хранит каталог данных PostgreSQL отдельно от writable layer. Удаление контейнера не удаляет volume автоматически. Повторно монтируем тот же volume.",
+ "docker compose logs api показывает stdout/stderr выбранного сервиса. Для перезапускающегося контейнера сначала найди первую ошибку старта, а не скрывай её бесконечным restart."
+ ],
+ "backend-lab-k8s-rollout":[
+ "Deployment с replicas:3 следит за желаемым числом Pod и выполняет обновление через ReplicaSet.",
+ "Service выбирает Pod по selector и предоставляет стабильное DNS-имя/IP, несмотря на замену экземпляров. Обычный трафик идёт к готовым endpoint.",
+ "Readiness probe показывает готовность приложения принимать трафик; liveness проверяет необходимость перезапуска, startup защищает долгий старт.",
+ "Сначала проверь, что rollout действительно нарушил работу: version, события Pod, readiness и 5xx. При подтверждённом дефекте rollout undo возвращает прежний шаблон Deployment, но отдельно проверь совместимость с миграциями и внешними изменениями."
+ ],
+ "backend-lab-arch-catalog":[
+ "Transport handler валидирует формат входных полей, преобразует DTO в input use case, затем сопоставляет результат с HTTP/gRPC ответом.",
+ "Use case проверяет бизнес-право доступности набора. Если тот же сценарий вызывается по другому API, правило остаётся общим.",
+ "Repository выполняет SELECT, фильтры, сортировку и преобразование строк из БД в подходящие данные. Он не должен скрыто принимать решения о внешнем праве доступа.",
+ "В тесте use case передай fake, реализующий только необходимый contract repository. Проверь решение о доступности и переданных аргументах без запуска БД; настоящий SQL проверяй отдельным integration test."
+ ]
+});
+function reviewedCodeReviewFrames(t){
+ const c=t.code||"",id=t.templateId,n=numberList(c),frames=[];
+ if(t.question!=="Что выведет код?")return [];
+ const put=(code,note,state,calc="")=>frames.push({code,note,state:JSON.parse(JSON.stringify(state||{})),calc});
+ const result=(code,note,answer,state={})=>put(code,note,{...state,result:String(answer)});
+ const fmt=a=>"["+a.join(" ")+"]";
+ switch(id){
+ case "cr4-nil-map-write":{
+  put("var m map[string]int","m пока nil. Чтение отсутствующего ключа int даст нулевое значение, но запись без make вызвала бы panic.",{m:null});
+  const initialized=c.includes("make("),v=initialized?n[0]:0;
+  if(initialized){put("m=make(map[string]int)","Инициализируем map; теперь туда можно записывать.",{m:{}});put('m["x"]='+v,"Создаём запись с ключом x и указанным числом.",{m:{x:v}});}
+  result('fmt.Println(m["x"])',initialized?"Ключ существует; читаем записанное значение.":"Чтение nil map безопасно; получаем zero value int.",v,{m:initialized?{x:v}:null});break;
+ }
+ case "cr4-slice-empty":{const cap=Number(c.match(/make\(\[\]int,0,(\d+)\)/)[1]);put(c.split("\n")[0],`make создаёт не nil слайс, но len=0. Cap=${cap} — резерв базового массива. Читать s[0] нельзя при нулевой длине.`,{s:[],cap});result("fmt.Println(cap(s),len(s),s==nil)","Выводим cap, затем len, затем признак nil.",`${cap} 0 false`,{s:[],cap});break;}
+ case "cr4-append-return":{
+  const [,cap,value,extra]=n;let s=[0];
+  const m=c.match(/a\[0\]=(-?\d+);a=append\(a,(-?\d+)\)/);const v=+m[1],b=+m[2];
+  put("s:=make([]int,1,2)","s содержит один нулевой элемент и резерв на ещё один.",{s});
+  put("f(s)","Функция получает копию заголовка слайса: тот же массив, те же исходные len и cap.",{s,a:s});
+  s=[v];put("a[0]="+v,"Меняем первый элемент общего массива, это видно и через s.",{s,a:s});
+  put("a=append(a,"+b+")","Резерва хватает, добавление записывает второй элемент общего массива. Но новый заголовок сохраняется только в локальном a.",{s,a:[v,b]});
+  result("fmt.Println(s[0],len(s))","После выхода локальный a исчезает. В s первый элемент изменился, а длина осталась 1.",`${v} 1`,{s});break;
+ }
+ case "last-review-append-shared":{
+  const s=c.match(/\[\]int\{([^}]+)\}/)[1].split(",").map(Number),limited=c.includes("[:1:1]"),value=Number(c.match(/append\(t,(\d+)\)/)[1]);
+  put(c.split("\n")[0],"s ссылается на массив из трёх элементов, len=cap=3.",{s});
+  put(limited?"t:=s[:1:1]":"t:=s[:1]",limited?"Полное выражение среза ограничивает len и cap до 1.":"Обычное выражение ограничивает len до 1, но cap остаётся 3.",{s,t:s.slice(0,1)});
+  if(!limited)s[1]=value;
+  put("t=append(t,"+value+")",limited?"Cap не хватает, Go создаёт новый backing array для t, поэтому s остаётся прежним.":"Cap хватает, append перезаписывает второй элемент общего backing array, поэтому s[1] тоже изменился.",{s,t:[s[0],value]});
+  result("fmt.Println(s[1])","Читаем второй элемент исходного слайса, не t.",s[1],{s});break;
+ }
+ case "last-review-loop-copy-struct":{
+  const a=Number(c.match(/N:(\d+)/)[1]),delta=Number(c.match(/N\+=(\d+)/)[1]),index=c.includes("s[j].N");let s=[{N:a}];
+  put("s:=[]Item{{N:"+a+"}}","Слайс содержит один элемент структуры Item, в котором поле N задано числом.",{s});
+  if(index){s=[{N:a+delta}];put("s[j].N+="+delta,"j — индекс. Обращаемся к полю структуры внутри исходного массива и изменяем его.",{s,j:0},`${a}+${delta}=${a+delta}`);}
+  else put("v.N+="+delta,"v — копия значения структуры из слайса. Изменяем N копии, поле исходной структуры s[0].N остаётся прежним.",{s,v:{N:a+delta}});
+  result("fmt.Println(s[0].N)","Читаем N именно из исходного слайса.",s[0].N,{s});break;
+ }
+ case "last-review-defer-eval":{
+  const [a,d]=n,closure=c.includes("defer func");put("x:="+a,"Создаём x с исходным значением.",{x:a});
+  put(closure?"defer func(){fmt.Println(x)}()":"defer fmt.Println(x)",closure?"Замыкание читает x позже, в момент выполнения отложенной функции.":"Аргумент fmt.Println вычисляется сейчас и сохраняет старое значение.",{x:a,deferred:closure?"замыкание":a});
+  put("x+="+d,"Изменяем число до выхода из функции.",{x:a+d},`${a}+${d}=${a+d}`);result("Выход из функции",closure?"Замыкание читает уже изменившийся x.":"Отложенный вызов использует сохранённую копию старого аргумента.",closure?a+d:a,{x:a+d});break;
+ }
+ case "cr4-range-address":{
+  const [,a,b]=c.match(/\[\]int\{(\d+),(\d+)\}/).map(Number),delta=Number(c.match(/\*p\+=(\d+)/)[1]),direct=c.includes("&s[0]");const s=[a,b];
+  put(c.split("\n")[0],"Две int ячейки в исходном массиве слайса.",{s});
+  if(direct){put("p:=&s[0]","Берём адрес непосредственно первой ячейки массива.",{s,p:"&s[0]"});s[0]+=delta;put("*p+="+delta,"Изменяем исходную ячейку слайса через адрес.",{s,p:"&s[0]"});}
+  else{put("v:=s[0];p:=&v","Копируем первое число в отдельную переменную v и берём адрес этой копии.",{s,v:a,p:"&v"});put("*p+="+delta,"Меняется v, исходная ячейка s[0] не затрагивается.",{s,v:a+delta,p:"&v"});}
+  result("fmt.Println(s[0])","Печатаем первое число исходного слайса.",s[0],{s});break;
+ }
+ case "last-review-map-order":{
+  const k=Number(c.match(/j<=(\d+)/)[1]),m={};
+  put("m:=map[int]int{}","Создаём пустую map. В первом цикле записываем каждому ключу j значение j.",{m});
+  for(let j=1;j<=k;j++){m[j]=j;put("m[j]=j",`j=${j}; запись ключа и значения ${j}.`,{m,j});}
+  const total=k*(k+1)/2;result("fmt.Println(s)","range по map не гарантирует порядок. Но сложение всех значений не зависит от порядка: результат — арифметическая сумма всех записанных чисел.",total,{m,s:total});frames.at(-1).calc=Array.from({length:k},(_,i)=>i+1).join(" + ")+" = "+total;break;
+ }
+ case "cr4-recover-scope":{
+  const v=Number(c.match(/panic\((\d+)\)/)[1]);put("defer func(){fmt.Print(recover(),\" \")}()","Отложенная функция зарегистрирована внутри f, в той же горутине.");put("panic("+v+")","Обычное выполнение f прекращается, начинает выполняться defer.",{panicValue:v});
+  put("recover()","Прямой recover из отложенной функции получает значение panic, прекращает панику и печатает число; затем f возвращается, но не продолжает после panic.",{output:[v]});
+  result('fmt.Println("done")',"Вызывающий код продолжает после f() и допечатывает done.",`${v} done`,{output:[v,"done"]});break;
+ }
+ case "cr4-defer-loop":{
+  const k=Number(c.match(/j<(\d+)/)[1]),stack=[];
+  put("defer fmt.Println()","Сначала регистрируем Println без аргументов: он выполнится последним и добавит перевод строки.",{stack:["newline"]});
+  for(let j=0;j<k;j++){stack.push(j);put("defer fmt.Print(j...)",`Переменная j=${j} вычисляется при регистрации аргумента, поэтому в очередном вызове сохраняется конкретное число. Печать ещё не происходит.`,{stack:["newline",...stack],j});}
+  const order=[...stack].reverse();result("Выход из функции","Последний зарегистрированный defer выполняется первым (LIFO). После всех чисел выполняется самый первый Println.",order.join(" "),{output:order});break;
+ }
+ }
+ return frames;
+}
+Object.assign(REVIEWED_DOMAIN,{
+ "go-review-auth":["JWT может установить identity пользователя, если проверены подпись и claims. Но аутентификация не сообщает, что он участник конкретного чата.","Для GET /chats/123/messages после проверки токена нужен отдельный контроль доступа к чату 123 и чтению сообщений. Проверяй принадлежность/роль на стороне сервера, не только ID из запроса."],
+ "go-review-context":["handler уже получил ctx исходного запроса. Вызов context.Background() создаёт независимый пустой контекст без отмены и deadline родителя.","repo.Load(context.Background()) может продолжать работу после отключения клиента. Передавай repo.Load(ctx) или дочерний WithTimeout(ctx,...), если требуется более строгий бюджет."],
+ "prod-triage":["Сначала устанавливаем границу инцидента: какая версия, какой endpoint, какая доля трафика и когда вырос p99. Сравнение старой и новой версии уменьшает число гипотез.","Если рост только у нового релиза при сопоставимой нагрузке, просматриваем его изменения и зависимости. Если rollback безопасен, можно ограничить трафик новой версии или откатить её до точного разбора; сохраняем evidence."],
+ "prod-trace":["Distributed trace связывает прохождение одного запроса через gateway, service, DB/RPC. Каждый span содержит время и зависимые spans.","Передавай trace context через HTTP/gRPC, включай trace_id в структурированные логи. Найди первый медленный/ошибочный span и сопоставь его с метриками временного окна."],
+ "prod-metric-cardinality":t=>["В Prometheus каждая уникальная комбинация label values образует отдельный временной ряд. Высокая cardinality увеличивает память, индекс и нагрузку на запросы.",t.id.includes("-gen-")?(()=>{const [u,s]=numberList(t.question);return `Есть ${u} user_id и ${s} status, все комбинации встречаются. Рядов ${u}×${s}=${u*s} только по этим labels.`})():"user_id может иметь миллионы разных значений. Для метрик обычно выбирай ограниченные labels (endpoint template/status), а конкретный ID исследуй через безопасные логи или traces."],
+ "prod-secret-log":["Access token даёт право действовать от имени пользователя или сервиса до истечения/отзыва. Попадание его в лог увеличивает число мест, откуда его можно получить.","Не логируй token целиком. Исключи или надёжно редактируй секретные поля до записи; ограничь доступ к логам. При фактической утечке требуется оценить отзыв/ротацию."],
+ "prod-migration":["Во время rolling update старая и новая версии могут одновременно обращаться к одной схеме. Прямое переименование ломает запросы старой версии.","Expand-contract: добавь совместимую новую колонку, мигрируй данные, обеспечь согласованность записи, переключи чтение/запись после проверки, только затем удали старую колонку. Проверь rollback на каждом шаге."],
+ "prod-timeouts":t=>["Deadline запроса — общий крайний срок. Вложенная операция и её retry не должны продолжаться дольше доступного бюджета вызывающего.",t.id.includes("-gen-")?(()=>{const [total,used]=numberList(t.question);return `Общий бюджет ${total} мс, использовано ${used} мс. Осталось ${total}−${used}=${total-used} мс, реально нужно оставить время и на остальную работу.`})():"Gateway ждёт 2 с, downstream retry до 10 с теряет связь с клиентским deadline. Передавай ctx и ограничивай каждую попытку оставшимся временем, числом ретраев и безопасностью побочного эффекта."],
+ "prod-pool-leak":t=>["Открытая транзакция или неосвобождённые Rows могут удерживать соединение из пула. При исчерпании пула новые запросы ждут, даже если CPU не загружен.",t.id.includes("-gen-")?(()=>{const [slots,held]=numberList(t.question);return `Пул допускает ${slots}, транзакции удерживают ${held}. Теоретически свободно ${slots}−${held}=${slots-held} слотов при отсутствии других использований.`})():"После успешного Query обеспечивай rows.Close(), проверяй rows.Err(); после BeginTx обеспечивай Commit/Rollback на всех путях. Проверь DBStats и время ожидания, чтобы подтвердить утечку."],
+ "prod-sql-injection":["SQL должен передавать пользовательские данные отдельно от синтаксиса запроса. Конкатенация строки позволяет введённому значению изменить структуру SQL.","Используй параметры драйвера, например WHERE owner_id=$1 с отдельным аргументом. Идентификаторы таблицы/колонки не параметризуются этим способом: для динамического выбора нужен явный allowlist."],
+ "prod-retry-status":["Сетевой timeout означает, что клиент не получил результат вовремя, но сервер мог успеть совершить действие.","Повтор POST без идемпотентности может создать второй ресурс или выполнить другой побочный эффект повторно. Используй устойчивый operation/idempotency key и проверку сохранённого результата, если повтор предусмотрен."],
+ "prod-probe":["Успех health endpoint показывает только то, что проверял этот endpoint. Он не подтверждает, что работают все критичные пользовательские операции.","Построй synthetic probe, например создать тестовый чат/сообщение, прочитать и проверить результат, очистить данные. Проверяй договорённые инварианты и реальные зависимости; не превращай каждую внешнюю зависимость в liveness restart."],
+ "combo-incident":["Ошибка в новой версии выявляется сравнением метрик и одинаковых сценариев по версии, endpoint и трафику.","Сначала локализуем, затем ограничиваем ущерб безопасным rollback/остановкой rollout, после стабилизации воспроизводим причину и фиксируем регрессионным тестом."],
+ "review3-jwt-verify":["Декодирование JWT payload только разбирает закодированные данные; оно не доказывает, что payload выпущен доверенным issuer.","Проверяй криптографическую подпись подходящим ключом, допустимый алгоритм, срок и применимые issuer/audience claims. Только затем используй identity для авторизации конкретной операции."],
+ "review3-tenant-filter":["В multi-tenant системе одинаковый ID может принадлежать другой организации, и даже глобально уникальный ID не является доказательством доступа.","Запрос должен выбирать ресурс с подтверждённым tenant контекстом/политикой. Проверяй право на стороне сервера, не доверяй tenant из пользовательского тела без проверки. Тестируй доступ A к ресурсам B."],
+ "review3-ssrf":["Скачивание пользовательского URL означает, что запрос делает сервер из своей сетевой среды. Ему могут быть доступны назначения, недоступные внешнему пользователю.","Ограничь разрешённые схемы и назначения, проверяй IP после разрешения DNS и перенаправления, блокируй внутренние/служебные сети через сетевой egress контроль. Ввод URL сам по себе не должен давать произвольный сетевой доступ."],
+ "review3-password":["Для проверки паролей не требуется хранить пароль открытым или обратимо зашифрованным. Обычный быстрый hash упрощает массовый подбор.","Используй предназначенный для паролей алгоритм (например, Argon2id по принятой политике) с уникальной солью и подходящими параметрами. Сравнение и обновление параметров доверяй проверенной реализации."],
+ "review3-error-leak":["Детали SQL ошибки могут содержать внутреннюю схему, DSN, исходные данные или диагностический текст. Они нужны инженерам, не каждому API клиенту.","Наружу возвращай стабильный код и безопасное сообщение; внутренние детали логируй с correlation ID в защищённое хранилище, исключая секреты. Сопоставляй известные ошибки с контрактом."],
+ "review3-mass-assignment":["Mass assignment возникает, когда произвольный JSON напрямую присваивается полям внутренней модели. Клиент может передать поле, которое не разрешено менять.","Создай ограниченный DTO для PATCH с разрешёнными полями; явно перенеси их в доменный input. IsAdmin меняется через отдельную авторизованную операцию, а не случайно через обновление профиля."],
+ "review3-body-limit":["Если handler без ограничений читает тело целиком, один большой запрос может занять много памяти или времени. Проверка размера после декодирования может быть слишком поздней.","До декодирования установи лимит (например, http.MaxBytesReader), подходящие timeouts и обработку превышения размера. Согласуй лимиты gateway и приложения; не включай исходные данные в сообщение об ошибке."],
+ "review3-constant-time":["Обычное сравнение строк/байтов может остановиться на первом различии, а время выполнения зависит от содержания. Для секретных MAC это нежелательный сигнал.","hmac.Equal сравнивает значения подходящим способом для MAC, избегая зависимости времени от содержимого сравниваемых одинаковой длины сообщений. Используй штатную библиотеку и проверь допустимую длину формата."],
+ "review3-log-injection":["Неэкранированный ввод с переводом строки может сделать вид, что появилась отдельная лог-запись, с чужим уровнем или полем.","Используй структурированный логгер, который кодирует пользовательскую строку как значение одного поля, экранирует управляющие символы и ограничивает длину. Не формируй фрагменты JSON или лог-строки конкатенацией."],
+ "review3-dependency-risk":["Транзитивная зависимость тоже входит в граф модулей и может вызываться твоим кодом. Сам факт наличия CVE не полностью описывает экспозицию, но требует оценки.","Проверь установленную версию, условия уязвимости и достижимость подходящим scanner. Обнови прямую или родительскую зависимость, проверь изменения go.mod/go.sum, тесты и повторное сканирование."],
+ "last-prod-first-divergence":t=>["Воспроизводим конкретный запрос с одинаковым пользователем, объектом, временем и параметрами. Сравниваем фактический запрос UI → ответ API → нужные данные/путь записи БД, пока не найдена первая граница отличия.",t.id.includes("-gen-")?(()=>{
+  const q=t.question;return q.includes("БД корректна")?"Данные уже корректны, ответ неверен: исследуй бизнес-логику сервера, преобразование и сортировку ответа.":q.includes("ответ API корректен")?"Ответ корректен, UI неверен: исследуй декодирование, клиентский кеш, сортировку и состояние интерфейса.":q.includes("БД уже неверны")?"Первая обнаруженная ошибка уже в хранилище: исследуй путь записи, передачу события, транзакцию и инварианты.":"Клиент вызывает другой endpoint: проверь версию контракта, маршрутизацию и реализацию реально вызванного обработчика.";
+ })():"Для неправильного порядка чатов сначала сравни Network trace, JSON ответа с нужным chat_id и поля сортировки в правильной БД. Не меняй UI до понимания первой неверной границы."],
+ "last-prod-api-version":["Исправление endpoint v2 влияет только на реально обслуженный v2 путь; похожее действие UI может использовать другой HTTP метод или v1 legacy.","Открой Network и сравни URL, метод и параметры с исправленным обработчиком. Если клиент вызывает другую версию, воспроизведи оба пути и сравни фактическую реализацию перед изменением."],
+ "last-prod-timeout-layer":t=>["Timeout ограничивает ожидание конкретного слоя, а не автоматически исполнение на всех зависимостях. Отмена должна передаваться и соблюдаться.",t.id.includes("-gen-")?(()=>{const [cl,srv]=numberList(t.question);return `Клиент ждёт ${cl} с, сервер заканчивает через ${srv} с. Клиент увидит timeout, хотя запись успешно выполнена позднее. Повтор без проверки результата может создать дубликат.`})():"Клиент прекратил ждать через 2 с, сервер успешно завершился через 3 с. Это не противоречие. Проверь propagation ctx и согласованность бюджетов, а для записи — идемпотентность."],
+ "last-prod-test-environment":["Зелёный mock показывает, что сценарий работает против заданной имитации, а не что реальная stage имеет те же контракты, данные и зависимости.","Сравни HTTP routing, версии, конфигурацию, auth, timeouts, реальные задержки и данные. Воспроизведи одно падение с correlation ID. Не маскируй нестабильность произвольным ослаблением assertion."],
+ "last-prod-probe-assertion":["Пагинация ограничивает выдачу по страницам; первая страница не обязана содержать весь набор созданных объектов.","Сохрани ожидаемые уникальные ID, прочитай страницы до конца по next_page_token, собери уникальные IDs, сравни полный набор с ожидаемым. Проверь зацикливание курсора, дубли и cleanup, а не только размер первой страницы."],
+ "last-prod-test-cleanup":["Synthetic test создаёт реальные тестовые ресурсы, которые могут пережить ошибку сценария. Если удаление только в последнем happy-path шаге, при раннем сбое останутся записи.","Регистрируй cleanup сразу после создания ресурса, используй уникальные тестовые ID и безопасный повтор удаления. Добавь отдельную проверку отсутствия утечек и сбор оставшихся только тестовых ресурсов."],
+ "last-prod-outbox-trace":t=>["Путь публикации: бизнес-запись и outbox → publisher → broker → consumer → транзакция бизнес-эффекта. По одному event ID проверяем наличие и результат на каждом шаге.",t.id.includes("-gen-")?(()=>{
+  const q=t.question;return q.includes("нет строки")?"После commit нет outbox: исследуй код создания записи и границу транзакции.":q.includes("строка pending")?"Outbox pending, отправка не произошла: проверь выборку publisher, его ошибки, доступность broker.":q.includes("broker содержит")?"Событие в broker, но consumer не читает: проверь group, назначение partition, committed offsets и состояние consumer.":"Consumer получил запись, а эффект отсутствует: проверь handler, дедупликацию, ошибки и commit бизнес-транзакции.";
+ })():"Не начинай с перезапуска всех компонентов. Сначала установи первую границу, где event ID перестал появляться, и проверяй именно её."],
+ "last-prod-db-shard":["В распределённой БД объект может храниться на определённом shard и читаться через другой источник, например реплику или отдельную проекцию.","Проверь tenant/chat ID, алгоритм маршрутизации, фактическое соединение сервиса, shard и источник чтения API. Отсутствие строки на одной произвольной ноде не доказывает отсутствие данных."],
+ "last-prod-feature-flag":["Feature flag может иметь источник конфигурации, локальный кеш и разное время обновления по экземплярам. Версии приложения могут интерпретировать его по-разному.","Сравни фактические значения флага, revision/источник и время обновления на экземплярах. Найди корреляцию между поведением и флагом/версией; не меняй всем сразу до проверенного плана."],
+ "last-prod-request-id":["request_id различает попытки сетевого запроса; trace_id связывает вызовы в одной трассе. operation_id определяет одну бизнес-операцию независимо от повторов.","При повторе клиентом одной операции у каждой попытки должен быть собственный request_id; operation_id остаётся одним и тем же. Это позволяет различать ретраи и дедуплицировать бизнес-эффект."],
+ "last-prod-rollback-schema":["Откат приложения заменяет код, но не обязательно автоматически отменяет изменения схемы и данных.","Если новая миграция удалила поле, требуемое старым бинарником, простой rollback может привести к новым ошибкам. Используй совместимые expand-contract изменения и проверенный план отката/восстановления."],
+ "last-prod-blast-radius":["Blast radius — область и масштаб возможного ущерба действия при инциденте. Одновременный restart всех реплик может удалить доступную ёмкость или перегрузить зависимости.","По возможности изолируй сбойный экземпляр/версию, меняй небольшую часть с контролем readiness и метрик. После подтверждения эффекта переходи к остальным. В аварии учитывай реальное состояние и план восстановления."],
+ "cr4-nil-map-write":t=>t.question==="Что выведет код?"?null:["var m map[string]int создаёт nil map. Чтение отсутствующего ключа безопасно, запись требует инициализированную таблицу.","Перед m[...]=... выполни m=make(map[string]int) либо создай литерал. Запись в nil map вызывает panic."],
+ "cr4-slice-empty":t=>t.question==="Что выведет код?"?null:["Индекс 0 доступен только если len(s)>0, независимо от cap(s). Nil и не nil пустые слайсы одинаково не имеют доступного элемента 0.","Перед s[0] проверь len(s)==0 и обработай пустой вход согласно контракту (например, верни ошибку или признак false)."],
+ "cr4-append-return":t=>t.question==="Что выведет код?"?null:["При передаче слайса в Add копируется заголовок (адрес, len, cap). append возвращает обновлённый заголовок.","s=append(s,v) внутри Add меняет только локальную переменную s. Чтобы вызывающий увидел новую длину, верни []int и присвой результат либо выбери явно подходящий контракт."],
+ "cr4-ignored-error":["client.Do может вернуть ошибку и не вернуть пригодный resp. Обращение resp.Body до проверки err может вызвать panic.","Сначала if err != nil { return err }; затем defer resp.Body.Close() для успешно полученного ответа. После этого обрабатывай status/body и корректно возвращай ошибки."],
+ "cr4-rows-err":["Rows.Next() == false означает либо конец результата, либо ошибку чтения. Проверка Scan не ловит все ошибки Next.","После цикла проверь rows.Err(); при ошибке верни её вместо успеха. Ранее зарегистрируй defer rows.Close(), чтобы в том числе обработать ранний return."],
+ "cr4-defer-loop":t=>t.question==="Что выведет код?"?null:["defer откладывает вызов до выхода из функции, а не до окончания каждой итерации цикла.","При тысячах файлов все descriptors могут остаться открытыми до конца цикла. Закрывай ресурс после обработки каждой итерации или вынеси тело в отдельную функцию с defer."],
+ "cr4-error-wrap":["%v превращает ошибку в текст, потеряв стандартную связь unwrap. errors.Is проверяет цепочку ошибок, а не ищет совпадение подстроки.","Используй fmt.Errorf(\"load user: %w\", ErrNotFound), чтобы сохранить исходную ошибку. Не теряй контекст сообщения, но код должен различать категории по errors.Is/As."],
+ "cr4-cancel-leak":["WithTimeout/WithCancel выделяет ресурсы контекста и может удерживать дочернюю связь/таймер до отмены или deadline.","Если функция владеет созданным контекстом, сразу после успешного создания сделай defer cancel() и передавай ctx в операции. Ресурсы освобождаются и при раннем выходе."],
+ "cr4-http-body":["HTTP response Body — поток, связанный с ресурсами transport. Даже если нужен только status, тело успешного ответа нужно закрыть.","После успешного Do зарегистрируй defer resp.Body.Close(); при необходимости прочти/дренируй ограниченный объём согласно протоколу ради reuse. Не игнорируй ошибки, утечку и не читай неограниченное тело."],
+ "cr4-global-race":["Обычная Go map не предназначена для конкурентных чтений при одновременной записи без синхронизации. Может возникнуть data race или fatal runtime error.","Используй общий mutex/RWMutex для всех обращений либо потокобезопасное хранилище с подходящим контрактом. Блокировать только запись недостаточно: чтения тоже должны согласовываться."],
+ "cr4-unlock-early":t=>["Read-modify-write состоит из чтения, вычисления и записи. Отдельная защита только чтения не защищает запись и общий инвариант.",t.id.includes("-gen-")?(()=>{const [a,b]=numberList(t.question);return `Оба прочитали ${a}, вычислили ${a}+1=${b}. Хотя каждая абсолютная запись защищена, вторая запись ${b} затирает первую. Итог ${b}, а не ${a+2}.`})():"Держи mu.Lock() до завершения counter=v+1, потом Unlock. Тогда другая goroutine не прочитает прежнее число и не запишет конкурирующий результат."],
+ "cr4-mutex-deadlock":["sync.Mutex не является reentrant: повторный Lock не узнаёт, что та же goroutine его уже удерживает.","A захватил mu и вызывает B, B ждёт тот же mu. A не может дойти до Unlock, пока B не вернулся, получается deadlock. Раздели locked/unlocked методы или измени границу блокировки."],
+ "cr4-recover-scope":t=>t.question==="Что выведет код?"?null:["panic раскручивает стек текущей goroutine и запускает её defer. Recover работает только при непосредственном вызове в deferred функции этой goroutine.","defer main не перехватит panic отдельного worker. Если восстановление предусмотрено контрактом, поставь корректную границу recovery внутри worker и обработай результат/логирование, а не скрывай произвольные сбои."],
+ "cr4-time-equality":["time.Time может содержать location и monotonic reading наряду с моментом wall time. Оператор == сравнивает внутреннее представление.","Два времени могут обозначать один момент в разных часовых поясах и оказаться не ==. t.Equal(u) сравнивает моменты согласно семантике времени. Для ключей map используй согласованную нормализацию."],
+ "cr4-range-address":t=>t.question==="Что выведет код?"?null:["range с v возвращает копию элемента []User, даже в современном Go, где v может быть новой переменной на каждой итерации. &v — адрес копии.","Чтобы получить адрес конкретной ячейки исходного слайса, перебирай индексы и бери &users[i]. Дальнейшие изменения backing array через append могут влиять на смысл сохранённых адресов."],
+ "last-review-map-order":t=>t.question==="Что выведет код?"?null:["Go не гарантирует порядок обхода map, и он может отличаться между вызовами. Сравнение списка ключей без сортировки делает тест нестабильным.","Если порядок входит в контракт, собери ключи в слайс и отсортируй. Если порядок не важен, сравни множество/отсортированные копии вместо случайного порядка range."],
+ "last-review-nil-interface":["Интерфейс error хранит динамический тип и значение. var e *MyError = nil всё ещё имеет тип *MyError.","return e в функции, возвращающей error, создаёт интерфейс с типом *MyError и nil-указателем; err != nil. На успешном пути явно return nil, а не возвращай typed nil."],
+ "last-review-append-shared":t=>t.question==="Что выведет код?"?null:["Подслайс хранит адрес общего массива и собственные len/cap. append при достаточной cap записывает в общий массив после текущей len.","Вызывающий код может видеть изменение ячеек, которые за len подслайса, но входят в его собственное представление. Для независимого результата копируй элементы или ограничь cap, если нужно заставить append выделять новый массив."],
+ "last-review-json-export":["encoding/json по умолчанию обрабатывает экспортируемые поля структуры. Имя name со строчной буквы означает неэкспортированное поле.","Сделай Name string с тегом json:\"name\" для внешнего JSON либо реализуй осознанный MarshalJSON. Тег на неэкспортированном поле сам по себе не делает его доступным."],
+ "last-review-json-omitempty":["omitempty пропускает поля с пустыми по правилам encoding/json значениями. Для int ноль считается пустым.","Если контракт должен различать отсутствие и явный 0, убери omitempty или используй указатель *int с отдельной семантикой nil/0. Не интерпретируй пропущенное поле как универсальную ошибку сериализации."],
+ "last-review-http-headers":["В net/http первый окончательный WriteHeader или неявный Write при отправке тела фиксирует финальный статус и заголовки.","После WriteHeader(200) последующий WriteHeader(500) не заменит уже выбранный финальный статус. Выполни проверки до отправки и формируй тело/статус после известного результата."],
+ "last-review-error-order":["Контракт fail-fast разрешает завершиться при первой ошибке; partial success, напротив, требует результата по каждому независимому элементу.","Если batch должен обработать остальные элементы, собирай successes и ошибки с ID элементов, продолжай допустимую работу. Возврат первой ошибки без результатов нарушает такой контракт."],
+ "last-review-time-duration":t=>["time.Duration хранит целое число наносекунд. Неявная константа в time.Sleep получает этот тип, поэтому Sleep(5) — не пять секунд.",t.id.includes("-gen-")?`Нужно ${numberList(t.question)[0]} миллисекунд. Используем ${t.answers[0]}: константа time.Millisecond уже содержит число наносекунд в миллисекунде.`:"Для пяти секунд пиши time.Sleep(5 * time.Second). Явная единица делает код читаемым и исключает ошибку масштаба."],
+ "last-review-context-key":["Context.Value сравнивает ключи как значения. Одинаковые публичные string keys разных пакетов могут совпасть и затенить чужое значение.","Определи собственный неэкспортированный сравнимый тип ключа и методы WithX/GetX. Тогда одинаковый текст из другого пакета не будет равным ключом."],
+ "last-review-defer-eval":t=>t.question==="Что выведет код?"?null:["Аргументы отложенного вызова вычисляются при регистрации defer. defer log(err) сохраняет текущее err, а не автоматически итоговое.","Чтобы прочитать изменившийся err при выходе, используй defer func(){ log(err) }(). Замыкание обращается к переменной при выполнении; убедись, что захватываешь нужную область видимости."],
+ "last-review-loop-copy-struct":t=>t.question==="Что выведет код?"?null:["range по []User со значением u создаёт копию структуры каждого элемента. Изменение поля u.Active касается копии, а не массива.","Перебирай индексы: for i := range users { users[i].Active = true }. Так меняется поле хранящейся в массиве структуры."],
+ "last-review-sql-tx-defer":["После BeginTx транзакция должна завершиться Commit или Rollback на всех путях. Иначе может удерживать соединение и блокировки.","Сразу зарегистрируй defer tx.Rollback(). При ранней ошибке он откатит незавершённую транзакцию. После успешного Commit повторный Rollback вернёт ErrTxDone и не отменит уже подтверждённую запись."]
+});
+Object.assign(REVIEWED_LABS,{
+ "combo-incident":[
+ "Сравни одинаковые endpoint, трафик, latency и долю ошибок по версии релиза. Если трафик и распределение версий разные, нормализуй сравнение.",
+ "Если новая версия действительно вызывает ущерб, останови rollout или безопасно откати только проблемную версию. Проверь совместимость с миграциями и метрики после действия.",
+ "После восстановления собери конкретное воспроизведение, тест на старый баг, исправление и повторную проверку того же сценария. Не считай rollback устранением причины."
+ ],
+ "backend-lab-prod-sort":[
+ "Возьми chat_id и сравни фактический UI HTTP-запрос, ответ API и данные правильной БД. Так устанавливается первая граница неверного порядка.",
+ "Если чат есть, а activity отсутствует, проверь публикацию события создания, наличие outbox, отправитель и обработчик/update проекции. Сопоставляй один correlation ID.",
+ "Воспроизведи отдельно новый и legacy endpoint, сравни обработчики создания и публикацию ActivityEvent. Не предполагай, что веб использует тот же API.",
+ "Для существующих записей подготовь ограниченный, повторяемый backfill: заполняй отсутствующие данные, не перезаписывай свежую активность, проверяй dry-run/результаты по shard."
+ ],
+ "backend-lab-prod-privacy":[
+ "HTTP-ответ может соблюдать ограничение, а realtime payload всё ещё передавать запрещённые user ID. Это отдельная поверхность раскрытия данных.",
+ "Фильтруй payload на сервере согласно типу/приватности чата и правам конкретного получателя. Не полагайся только на скрытие поля клиентским UI.",
+ "Проверь HTTP и realtime по одному сценарию для разрешённых/запрещённых ролей. В запрещённом случае поле отсутствует, а разрешённый счётчик остаётся корректным."
+ ],
+ "backend-lab-review-outbox":[
+ "PublishKafka сработал до Commit. Если commit потом неуспешен, брокер уже содержит событие, но БД может не содержать сообщения. Consumer получит событие о несуществующей записи.",
+ "В одной транзакции записываем message и outbox; после commit отдельный publisher читает outbox и отправляет Kafka. Ошибка commit не должна считаться успехом бизнес-операции.",
+ "При ошибке Commit верни ошибку вызывающему и учитывай, что сетевой сбой может оставить факт commit неопределённым. Безопасный повтор требует устойчивого operation/event ID и проверки результата."
+ ]
+});
+REVIEWED_LABS["combo-incident"]=[
+ "Сравни метрики ошибок, латентности и трафика одной старой и новой версии на одинаковых endpoint. Это определяет масштаб и помогает отделить дефект релиза от общего сбоя зависимости.",
+ "Если старый код совместим со схемой/данными и подтверждено, что новая версия ухудшает состояние, останови rollout или выполни ограниченный rollback. Контролируй показатели после действия.",
+ "В стабилизированной среде воспроизведи тот же запрос и найди первую неверную границу. Добавь тест, который воспроизводит дефект, исправь его и убедись, что тест и исходный сценарий теперь проходят."
+];
+Object.assign(REVIEWED_DOMAIN,{
+ "outbox":["Проблема двойной записи: commit PostgreSQL и отправка события в Kafka — отдельные операции. Сбой между ними оставляет бизнес-данные без события.","В одной транзакции INSERT бизнес-данных и INSERT outbox с event_id. После commit отдельный publisher читает outbox и отправляет сообщение. При сбое сохраняется намерение отправить его; повтор publisher требует идемпотентности consumer."],
+ "idempotency":["Consumer выполнил бизнес-изменение, но упал до фиксации offset. При возобновлении брокер может выдать тот же event_id. Простая проверка существования перед записью без атомарности не исключает гонку.","В транзакции consumer записывает unique event_id как обработанный и применяет бизнес-изменение. При повторе конфликт уникальности означает, что тот же эффект уже применён; offset подтверждается после надёжного результата."],
+ "backpressure":t=>{const [arrive,serve]=numberList(t.question);return ["Backpressure регулирует скорость приёма работы, если производители быстрее потребителей. Неограниченная очередь растёт до исчерпания памяти.",`Вход ${arrive}/с, обработка ${serve}/с: очередь растёт на ${arrive-serve}/с. При устойчивой разнице одной очереди недостаточно; ограничь ёмкость, замедляй отправителей или отклоняй лишнее по понятной политике, иначе произойдёт перегрузка.`]},
+ "design-rate-limit":t=>["Rate limiter ограничивает операции за время или по заданной квоте. Token bucket пополняется токенами с заданной скоростью и допускает краткий всплеск в пределах ёмкости.",t.id.includes("-gen-")?(()=>{const [limit,n]=numberList(t.question);return `В этом фиксированном окне допустимо ${limit}, пришло ${n}. Принимаем min(${n},${limit}), отклоняем max(0,${n}−${limit})=${Math.max(0,n-limit)} запросов.`})():"Для квоты на клиента ведём отдельный bucket. Каждый запрос тратит один token, при пустом bucket запрос ограничивается. Скорость пополнения задаёт долгосрочную квоту, ёмкость — допустимый burst."],
+ "design-retry":t=>["Сетевой сбой не говорит, был ли применён эффект запроса. Для безопасного retry нужна идемпотентность, ограничение попыток и общего времени.",t.id.includes("-gen-")?`Одна первая попытка + ${numberList(t.question)[0]} разрешённых повторов = ${numberList(t.question)[0]+1} вызовов зависимости при всех неудачах.`:"Для платежа повторяй тот же idempotency key (не создавай новый на каждый retry), делай backoff и учитывай deadline. При неопределённом результате запроси авторитетный статус операции."],
+ "design-cap":["При сетевом partition узлы не могут согласовать часть конкурентных операций. Линейризуемость требует, чтобы операции выглядели выполненными в согласованном порядке, соблюдающем реальное время.","Если обе изолированные стороны подтверждают независимые конфликтующие записи, это может нарушить требование. Для сохранения линейризуемости часть запросов отклоняют/блокируют до восстановления связи (жертвуют доступностью по CAP именно во время partition)."],
+ "design-cache":t=>["Cache-aside: приложение сначала проверяет кеш; при попадании возвращает данные, при miss читает источник истины и заполняет кеш.",t.id.includes("-gen-")?(()=>{const [n,hit]=numberList(t.question);return `Hit rate ${hit}% означает miss rate ${100-hit}%. Из ${n} запросов/с в БД уйдёт ${n}×(${100-hit}/100)=${n*(100-hit)/100} чтений/с при одном чтении на промах.`})():"При miss не возвращаем отсутствие, если БД содержит объект; читаем PostgreSQL, сохраняем в Redis с TTL. После обновления БД нужна инвалидация или стратегия актуализации."],
+ "design-stampede":["Cache stampede — много клиентов одновременно обнаружили miss одного популярного ключа. Каждый выполняет одинаковую дорогую загрузку из БД.","Singleflight объединяет одновременные операции по одному ключу внутри процесса: один участник загружает, остальные ждут результат. Перепроверь кеш внутри общей загрузки; для нескольких процессов нужна дополнительная стратегия при необходимости."],
+ "design-replica-lag":["Асинхронная реплика может не получить уже подтверждённое изменение primary. Читать из неё сразу после записи — риск показать старое состояние.","Read-your-writes требует увидеть свою запись. Для такого чтения используй доступный primary либо реплику, которая подтвердила необходимую версию/LSN. Произвольная ближайшая реплика не гарантирует это."],
+ "design-shard":t=>["Shard key определяет, на какой раздел направлять данные и запросы. Для истории одного чата естественно группировать сообщения по chat_id.",t.id.includes("-gen-")?(()=>{const [div,key]=numberList(t.question);return `Формула из условия: shard = key % ${div}. ${key} делим на ${div}, остаток ${key%div}. При нумерации с нуля выбирается shard ${key%div}.`})():"Хранение сообщений одного chat_id вместе позволяет читать историю с одного shard. Очень популярный чат может перегрузить один shard; равное число чатов не гарантирует равную нагрузку."],
+ "design-saga":["Saga — последовательность локальных транзакций разных сервисов с явно описанными компенсациями. Это не общий SQL rollback между сервисами.","Заказ зарезервировал товар, а платёж окончательно не выполнен. Нужно инициировать компенсирующую операцию снятия резерва и согласовать статус заказа. Компенсация может повторяться, поэтому проектируй её идемпотентно."],
+ "design-pagination":["OFFSET пропускает строки по текущему положению, которое может сдвинуться после вставки сверху. Keyset хранит значения последней увиденной записи.","Для ORDER BY created_at DESC,id DESC следующая страница использует (created_at,id) < (cursor_time,cursor_id), тот же порядок и LIMIT. Вставка более новой записи перед курсором не сдвигает эту границу; это не полный snapshot при произвольных изменениях."],
+ "design-availability":t=>t.id.includes("-gen-")?(()=>{const [n,min]=numberList(t.question);return ["Резерв доступности — сколько реплик можно потерять, сохранив минимум мощности при данных допущениях.",`Есть ${n}, требуется ${min}. Потерять можно ${n}−${min}=${n-min}; после этого останется ровно минимальное число.`];})():["Circuit breaker отслеживает неуспехи вызовов к зависимости и временно прекращает обращения, когда проблема устойчива.","Closed — вызовы проходят, open — быстрый отказ без обращения к проблемной зависимости, half-open — ограниченные пробные запросы. Это уменьшает каскадные таймауты и шторм retry; настрой пороги и время восстановления."],
+ "design-load":t=>{const [r,cap]=numberList(t.question.replace(/(\d)\s+(?=\d{3}\b)/g,"$1"));return ["Если экземпляры одинаковы и трафик распределяется равномерно, суммарная устойчиво обслуживаемая нагрузка равна числу экземпляров × мощность одного.",`Пик ${r} RPS, одна реплика ${cap} RPS. Минимум ceil(${r}/${cap})=${Math.ceil(r/cap)} экземпляров. Округляем вверх, потому что нельзя запустить часть экземпляра. Это расчёт без запаса; production требует нагрузочного теста.`]},
+ "design-websocket":["Обычный HTTP request/response инициируется клиентом на каждую операцию. WebSocket создаёт долгоживущий полнодуплексный канал после handshake.","Клиент и сервер могут независимо отправлять сообщения в обе стороны. Требуются аутентификация и авторизация подписок, управление очередью/соединением и восстановление пропущенных событий; сам WebSocket не гарантирует долговечное хранение."],
+ "sd-slo-budget":t=>{const [slo,days]=numberList(t.question);const budget=Number((days*1440*(100-slo)/100).toFixed(6));return ["Для SLO по времени error budget — допустимая доля времени недоступности за указанный период. 100%−SLO даёт процент, а деление на 100 — долю.",`Период ${days} суток = ${days}×24×60 = ${days*1440} минут. Допускается ${(100-slo).toFixed(3)}% времени = ${((100-slo)/100).toFixed(6)} доли. Бюджет ${budget} минут.`,`${days}×24×60×(1−${slo}/100)=${budget}`]},
+ "sd-capacity-storage":t=>{const [r,b]=numberList(t.question),size=r*b*86400/1e9;return ["Поток (событий/сек) × размер записи (байт) даёт байт/сек. За сутки 24×60×60=86400 секунд; десятичный GB = 1 000 000 000 байт.",`Скорость ${r}×${b}=${r*b} байт/с. За сутки ${r*b}×86400=${r*b*86400} байт. Делим на 10⁹, получаем ${Number(size.toFixed(5))} GB. Это сырой объём без индексов, WAL, реплик и резервных копий.`]},
+ "sd-little-law":t=>{const [r,ms]=numberList(t.question),l=r*ms/1000;return ["Закон Литтла для стабильной системы: L=λ×W, где L — среднее число запросов, λ — средняя скорость прохождения, W — среднее время в системе. Единицы времени должны совпадать.",`${ms} мс = ${ms/1000} с. ${r} запросов/с × ${ms/1000} с = ${l} запросов в системе в среднем. Это не максимум и не число только работающих CPU операций.`]},
+ "sd-hot-shard":t=>["Шардирование распределяет разные ключи, но трафик одного популярного ключа может идти на один shard. Это hot shard.",t.id.includes("-gen-")?(()=>{const [all]=numberList(t.question);return `Половина ${all} запросов/с относится к одному ключу/шарду. Нагрузка горячего shard = ${all}/2 = ${all/2} RPS. Остальные получают меньшую долю.`})():"Добавление shard может распределить другие чаты, но не разделит активность одного ключа без изменения схемы маршрутизации, кеширования/чтения или отдельного размещения."],
+ "sd-replication-rpo":t=>["RPO — сколько новых данных бизнес допускает потерять при аварии (обычно выражается временем). Асинхронная репликация может отставать от подтверждённой записи.",t.id.includes("-gen-")?`Последняя доступная точка восстановления на ${numberList(t.question)[0]} минут старше аварии. Данные за этот интервал потенциально потеряны; это не время восстановления сервиса.`:"Если primary подтвердил данные, но погиб до передачи реплике, подтверждённое изменение может потеряться. RPO зависит от реальной репликации/backup и политики подтверждения."],
+ "sd-rto":t=>["RTO — целевое максимальное время восстановления работоспособности после отказа. Оно отличается от RPO, который говорит о потерянных данных.",t.id.includes("-gen-")?(()=>{const [a,b]=numberList(t.question);return `Обнаружение заняло ${a} мин, затем восстановление ${b} мин. Последовательные этапы дают ${a}+${b}=${a+b} мин фактического простоя.`})():"Требование не позднее 15 минут — RTO ≤15 минут. Оно включает этапы обнаружения, реагирования и восстановления; измеряй фактическое время в упражнениях."],
+ "sd-cache-invalidation":t=>["БД — источник истины; кеш хранит ускоренную копию, обновляемую с задержкой. Удаление кеша до commit может позволить другому запросу заполнить его снова старым значением.",t.id.includes("-gen-")?"В кеше версия прав устарела. Для приватных данных нельзя полагаться только на TTL: на критическом пути необходима актуальная проверка авторизации/версии и надёжная инвалидация.":"После успешного commit инвалидируй связанный ключ; TTL ограничивает срок устаревания, но не устраняет гонки. При нужде используй версии, повторную инвалидацию или более строгий протокол."],
+ "sd-jitter":t=>["Exponential backoff увеличивает ожидание между попытками, а jitter добавляет случайность, чтобы клиенты не повторяли запрос синхронно.",t.id.includes("-gen-")?(()=>{const [max]=numberList(t.question);return `Равномерное значение от 0 до ${max} мс имеет среднее (0+${max})/2=${max/2} мс. Это ожидание в среднем, не фиксированная задержка каждого клиента.`})():"Добавь ограниченное случайное смещение, общий deadline и лимит повторов. Для запросов с побочными эффектами нужна идемпотентность."],
+ "sd-bulkhead":t=>["Bulkhead — изоляция ограниченных ресурсов между независимыми направлениями работы. Тогда перегруженная зависимость не забирает все worker/соединения.",t.id.includes("-gen-")?(()=>{const [a,b]=numberList(t.question);return `A исчерпала свой отдельный пул ${a}, пул B ёмкостью ${b} не занят; при строгой изоляции B всё ещё имеет ${b} доступных соединений.`})():"Выдели отдельные ограниченные пулы и очереди для медленного API и других операций. При отказе A её запросы ожидают/отклоняются внутри собственного бюджета, B продолжает работу."],
+ "sd-read-amplification":t=>["Read amplification — один внешний запрос вызывает несколько внутренних чтений. N+1 — частный случай, где после получения списка делается отдельный запрос для каждой строки.",t.id.includes("-gen-")?(()=>{const [r,n]=numberList(t.question);return `${r} внешних RPS × ${n} чтений на запрос = ${r*n} DB reads/s при данных допущениях.`})():"Для 100 профилей один batch запрос по списку ID обычно сокращает сетевые round trips. Объём самих данных может остаться большим, поэтому проверяй размер batch и caps."],
+ "sd-dedup-retention":["Дедупликация помнит event_id только в пределах срока хранения записи. После удаления этого маркера повтор выглядит новым.","Если повторная доставка может происходить дольше, чем хранится маркер, механизм не гарантирует подавление такого повтора. Согласуй срок с retention/replay и бизнес-гарантией либо используй длительную идемпотентность самого эффекта."],
+ "sd-schema-evolution":["Producer и consumer обновляются не всегда одновременно. Wire/schema совместимость позволяет старым consumer всё ещё читать сообщения.","Добавь новое необязательное поле с безопасным default, не изменяй смысл/тип прежних полей и не используй старые зарезервированные номера. Проверь чтение нового payload старой версией и наоборот."],
+ "sd-fanout":t=>["Fan-out — рассылка одного события множеству получателей. При записи копии каждому возникает write amplification и нагрузка на хранилище.",t.id.includes("-gen-")?(()=>{const [r,n]=numberList(t.question);return `${r} событий/с × ${n} получателей = ${r*n} доставок/с. Одна исходная запись может породить много доставок.`})():"Для миллиона подписчиков выгодно рассмотреть хранение сообщения один раз и чтение по подпискам или гибридное построение выдачи для разных групп нагрузки. Выбор зависит от read/write ratio и требуемой задержки."],
+ "sd-ordering":["Kafka сохраняет порядок записей внутри раздела; если consumer запускает параллельную обработку этих записей, порядок завершения может быть другим.","Для порядка по ключу стабильно маршрутизируем ключ в одну partition и обеспечиваем нужную последовательность внутри обработчика, либо применяем версии/sequence. Порядок чтения не равен порядку подтверждённых бизнес-эффектов."],
+ "sd-clock":["Wall clock на разных узлах может отставать, спешить или корректироваться. Меньший timestamp не всегда означает причинно предшествующее событие.","Для нужной гарантии порядка используй согласованный sequence, логические часы или протокол упорядочивания. Timestamp остаётся полезным для времени отображения и диагностики, но не заменяет гарантию причинности."],
+ "sd-optimistic":t=>["Optimistic locking — проверяем, что версия объекта не изменилась с момента чтения. UPDATE ... WHERE version=expected изменяет только подходящую строку.",t.id.includes("-gen-")?(()=>{const n=numberList(t.question)[0];return `Оба прочитали version=${n}. Первый обновляет до ${n+1}. Второй после ожидания в READ COMMITTED проверяет старое условие и изменяет 0 строк. Без retry итоговая версия ${n+1}.`})():"Клиент читает версию, отправляет её в запросе изменения. При несовпадении условие ложно — сообщаем конфликт вместо перезаписи чужого обновления."],
+ "arch-requirements":["System design начинается с требований. Kafka, Redis и SQL — средства реализации, а не исходные требования.","Для уведомлений уточни кто отправляет и получает, каналы, нагрузку, latency, допустимые потери/дубли, порядок и срок хранения. Затем выбирай минимальную архитектуру, проверяя, какой конкретный показатель нужен для каждого компонента."],
+ "arch-sync-async":["Синхронная операция удерживает клиента до ответа; асинхронная — отделяет дальнейшую работу от ответа, но требует сохранения состояния и обработки отказов.","Создаём заказ в транзакции, сохраняем outbox намерение отправить email. API отвечает о создании заказа, позже worker отправляет email; сбой email не требует держать HTTP запрос открытым."]
+});
+REVIEWED_LABS["combo-outbox"]=[
+ "Записываем бизнес-изменение и outbox с event_id в одной транзакции. При commit сохраняются оба, при rollback — ни один. Это устраняет дыру между записью и намерением публикации.",
+ "Отдельный publisher читает pending, отправляет брокеру и отмечает sent. Сбой между отправкой и отметкой может дать повтор того же события, поэтому event_id устойчивый.",
+ "Consumer записывает уникальный event_id и свой бизнес-эффект атомарно. При повторной доставке уже обработанный ID предотвращает повторный эффект; offset подтверждаем после надёжной обработки."
+];
+REVIEWED_LABS["combo-cache-aside"]=[
+ "При miss Redis не является источником истины: читаем PostgreSQL по нужному ключу и возвращаем реальное состояние.",
+ "После успешного чтения кешируем данные с ограниченным TTL, чтобы следующие запросы не повторяли чтение БД.",
+ "После commit обновления БД инвалидируем соответствующий ключ; учитываем гонку со старым читателем, сбои инвалидации и допустимый срок устаревания."
+];
+REVIEWED_LABS["combo-capacity"]=t=>{
+ const [r,cap]=numberList(t.question),base=Math.ceil(r/cap);
+ return [
+  `Без запаса минимальное целое число реплик ceil(${r}/${cap})=${base}. Дробная реплика невозможна, поэтому округляем вверх.`,
+  `Чтобы при отказе одной реплики оставалось не меньше ${base} исправных, запускаем ${base}+1=${base+1}. Это расчёт равномерного распределения без дополнительного запаса.`,
+  "Нагрузочный тест должен проверить реальную способность выдерживать пик, p95/p99, ограничения БД/сети и поведение при отказе реплики. При production запас выбирают по требованиям и наблюдениям."
+ ];
+};
+Object.assign(REVIEWED_DOMAIN,{
+ "arch-durable-ack":["ACK — обещание вызывающему, что приём события считается завершённым. Если после ACK процесс может упасть, данные только в его памяти будут потеряны.","Перед ACK запиши объект или намерение обработки в устойчивое хранилище с требуемой гарантией durability (например, подтверждённая транзакция БД или брокер с подходящими параметрами). Временная очередь в RAM сама по себе недостаточна."],
+ "arch-quorum-intersection":t=>{const [N,W,R]=numberList(t.question),min=Math.max(0,W+R-N);return ["Кворум — множество реплик, участвующих в операции. Если размеры W и R в сумме больше N, множества не могут быть полностью непересекающимися.",`Всего N=${N}, запись W=${W}, чтение R=${R}. Минимальное гарантированное пересечение max(0,W+R−N)=max(0,${W}+${R}−${N})=${min}. Это свойство множеств, а не само по себе полная гарантия линейризуемости без дополнительных правил.`]},
+ "arch-consistent-hash":["При hash(key)%N изменение N может изменить назначение большого количества ключей, потому что меняется делитель.","Consistent hashing размещает ключи и узлы в общем пространстве и при добавлении узла меняет только часть диапазонов. Rendezvous hashing выбирает узел по максимальному score, также уменьшая перемещения. Это не гарантирует идеально равномерный трафик."],
+ "arch-partition-tenant":["Если один tenant создаёт 80% запросов, шардирование строго по tenant_id отправляет почти всю нагрузку этого tenant на один shard.","Можно вынести крупного арендатора в отдельное размещение или разделить его данные по дополнительному ключу, например объекту, при учёте запросов, порядка и транзакций. Это компромисс локальности и распределения нагрузки."],
+ "arch-dlq":["DLQ (dead-letter queue) — отдельное место для сообщений, которые не удалось нормально обработать. Повтор невалидного формата без изменения данных только тратит ресурсы.","После ограниченных попыток сохрани event ID, безопасный payload/ссылку, причину и диагностический контекст в DLQ; включи алерт и контролируемый replay после исправления. Не обещай строгий порядок после пропуска без отдельной политики."],
+ "arch-poison-order":["Poison message — событие, которое регулярно не обрабатывается. Для строгого порядка по ключу K нельзя автоматически обработать следующее событие, будто первого не было.","Если следующее состояние зависит от предыдущего, пропуск может нарушить инвариант. Заблокируй последовательность для K до восстановления или явно согласуй компенсацию/resync. Остальные независимые ключи могут продолжать работу."],
+ "arch-pagination-delete":["Keyset cursor хранит граничные значения (created_at,id), а не указатель на существующую строку. WHERE сравнивает сами значения.","Если строка курсора удалена, её значения всё ещё годятся как граница для следующей страницы в устойчивом порядке. Результат может измениться из-за конкурентных удалений/вставок; это не полный snapshot."],
+ "arch-cursor-tie":t=>["При одинаковом created_at сортировка только по времени не образует уникальный порядок. Строгое сравнение времени исключает все строки с тем же timestamp, даже если ещё не были выданы.",t.id.includes("-gen-")?(()=>{const [n,returned]=numberList(t.question);return `У ${n} сообщений одинаковое время; уже выдано ${returned}. Оставшиеся ${n}−${returned}=${n-returned} могут быть пропущены при сравнении только timestamp. Добавь уникальный ID в порядок и курсор.`})():"Сортируй по (created_at,id) и сравнивай обе части курсора в соответствии с направлением. ID служит tie-breaker, не дополнительной проверкой доступа."],
+ "arch-signed-cursor":["Курсор передаётся клиенту и может быть изменён им. Он не должен давать доступ к другой области данных только потому, что содержит tenant_id.","На каждом запросе независимо проверяй авторизацию, допустимость параметров и целостность токена. Подпись предотвращает незаметное изменение, но не делает ранее законный курсор вечным правом доступа."],
+ "arch-presence":t=>["Presence — состояние онлайн, которое может остаться ложноположительным, если соединение оборвалось без logout. Heartbeat регулярно обновляет ограниченную аренду (TTL).",t.id.includes("-gen-")?(()=>{const [ttl,last]=numberList(t.question);return `Последнее heartbeat в t=${last} с, TTL=${ttl} с. Истекает в t=${last}+${ttl}=${last+ttl} с при отсутствии продления.`})():"Если клиент перестал отправлять heartbeat, TTL завершается и состояние онлайн исчезает. Выбирай период heartbeat и TTL с учётом сетевых задержек."],
+ "arch-reconnect":["WebSocket передаёт поток во время соединения. Разрыв связи может оставить клиента без нескольких событий, даже если сервер сохранил их.","Клиент хранит последний надёжно применённый sequence/cursor и при подключении запрашивает отсутствующие записи. Дедупликация, обнаружение пропуска и fallback на полный snapshot нужны в зависимости от контракта и срока хранения."],
+ "arch-unread":t=>["Read position — последний подтверждённый прочитанный sequence данного пользователя. Позднее пришедшее подтверждение со старого устройства не должно уменьшать позицию.",t.id.includes("-gen-")?(()=>{const [start,...vals]=numberList(t.question);let current=start;const trace=vals.map(v=>{const old=current;current=Math.max(current,v);return `max(${old},${v})=${current}`});return trace.join("; ")+`. Итог ${current}. Атомарный max предотвращает регресс позиции.`})():"При каждом подтверждении атомарно записывай max(current,new), а не просто последнее пришедшее значение. Тогда read position не уменьшится из-за гонок/переподключений."],
+ "arch-upload":["Если медиа 100 МБ проходит через API, он тратит сеть и ресурсы на проксирование данных, хотя может не нуждаться в самом содержимом.","После проверки прав API выдаёт ограниченный по времени и объекту presigned upload URL, клиент загружает напрямую в object storage. Сервер проверяет факт успешной загрузки, размер/тип и привязку к владельцу перед публикацией объекта."],
+ "arch-cdn":["CDN размещает кешированные копии публичных ресурсов ближе к клиентам. Это уменьшает сетевую задержку и число обращений к origin.","Для неизменяемого изображения используй versioned URL: новый контент получает новый URL, старый безопасно кешируется. Приватные файлы требуют отдельной политики, не публичного кеша по одному ID."],
+ "arch-search-index":["Поисковый индекс оптимизирован для запросов поиска и часто обновляется асинхронно из БД. Он может отставать от источника истины.","Свежий объект может ещё отсутствовать в выдаче, а удалённый — временно присутствовать. Контракт поиска учитывает eventual consistency; приватные/удалённые данные нужно проверять по актуальному состоянию до выдачи."],
+ "arch-deletion":["Удаление в БД не гарантирует мгновенное удаление кеша, поискового документа и других проекций. Асинхронные события могут задерживаться или повторяться.","На критическом пути проверяй актуальное состояние/права, чтобы не выдать удалённый приватный объект. Распространяй надёжное идемпотентное событие удаления, используй tombstone/version/TTL по контракту."],
+ "arch-multi-region-write":["Multi-leader позволяет нескольким регионам принимать записи, но конкурентные изменения одной сущности во время partition могут конфликтовать.","Сначала определи допустимый уровень согласованности, какие операции коммутируют, как разрешать конфликт и где источник истины. Для строгого инварианта может быть нужен единый лидер или координация; простое «последнее время победило» не всегда корректно."],
+ "arch-money-invariant":t=>["Инвариант баланса: не уходить ниже нуля. Проверка достаточности и само списание должны быть одной согласованной операцией на авторитетном состоянии.",t.id.includes("-gen-")?(()=>{const [balance,amt]=numberList(t.question);return `Баланс ${balance}, списание ${amt}. Первый успех оставляет ${balance-amt}. Второе списание проверяет новый остаток и не проходит, так как ${balance-amt}<${amt}. Одно списание, остаток ${balance-amt}.`})():"Используй условный UPDATE или транзакцию с подходящей блокировкой/изоляцией. Два независимых чтения старого баланса не гарантируют инвариант, даже если каждое списание атомарно само по себе."],
+ "arch-fencing":["TTL-lock/lease ограничивает время владения, но прежний worker может продолжить работу после длинной паузы и не узнать, что аренда уже истекла.","При каждой новой аренде выдавай возрастающий fencing token. Защищаемый ресурс принимает запись только с допустимым поколением и отклоняет запоздалый старый token. Проверка должна происходить на ресурсе, иначе token сам ничего не защищает."],
+ "arch-read-repair":["Read repair — при чтении сравнить копии по корректному протоколу версий и восстановить устаревшие реплики выбранным состоянием.","Например, наблюдаем версии 3 и 4, контракт позволяет выбрать 4 как актуальную; отправляем исправление в реплику с 3. Это не заменяет правила разрешения конфликтов и не гарантирует мгновенной согласованности всех копий."],
+ "arch-hash-skew":["Хеширование может распределять количество ключей почти равномерно, но ключи имеют разные частоты запросов.","Если один ключ создаёт 70% запросов, shard этого ключа получает как минимум эту долю, даже когда число ключей одинаково. Нужны метрики трафика по shard/key, а не только счётчики записей."],
+ "arch-batch-latency":t=>["Batch объединяет несколько записей для снижения накладных расходов отправки/обработки. При низком потоке первая запись может ждать наполнения пачки или таймера.",t.id.includes("-gen-")?`В пачке одно событие, других не пришло; идеальный таймер отправки ${numberList(t.question)[0]} мс. Дополнительное ожидание до начала отправки ${numberList(t.question)[0]} мс, не включая время транспорта.`:"Увеличение linger даёт потенциально более крупные пачки и меньше overhead, но увеличивает задержку отдельных событий. Подбирай по latency SLO и нагрузке."],
+ "arch-bounded-retry":t=>{const vals=numberList(t.question);const limits=vals.length?vals:[3,3];return ["Ретраи на нескольких уровнях умножаются, если каждая попытка верхнего уровня может инициировать полный набор попыток нижнего.",`Максимум ${limits.join("×")}=${limits.reduce((a,b)=>a*b,1)} нижних вызовов. Это верхняя оценка при всех повторах. Общий deadline, координация retry и идемпотентность ограничивают усиление нагрузки.`]},
+ "last-design-versioned-events":t=>["Полное состояние с монотонной версией можно применять только если новая версия строго больше сохранённой. Устаревшие версии и дубли не должны отменять уже применённую новую.",t.id.includes("-gen-")?(()=>{const [start,...values]=numberList(t.question);let cur=start;const trace=values.map(v=>{const prev=cur;cur=Math.max(cur,v);return `${v}>${prev}? ${v>prev?"применить":"пропустить"}`});return trace.join("; ")+`. Итог: версия ${cur}.`})():"При приходе версии 12 после 10 применяем 12; запоздалая 11 игнорируется. Это допустимо для полного состояния, но пропуск неизвестной дельты требует отдельной логики."],
+ "last-design-gap":t=>["Delta event изменяет предыдущее состояние, а не заменяет его полностью. Если отсутствует sequence, применение более поздней дельты может нарушить инвариант.",t.id.includes("-gen-")?(()=>{const [last,next]=numberList(t.question);const gap=Array.from({length:Math.max(0,next-last-1)},(_,i)=>last+i+1);return `Была позиция ${last}, пришла ${next}. Ожидалась ${last+1}. Восстанавливаем пропущенные ${gap.join(", ")} по порядку, затем применяем ${next}; при невозможности — согласованный resync.`})():"После sequence 10 пришла 12, значит отсутствует 11. Не подтверждай 12 как завершённую дельту без 11; восстанови пропуск или новый согласованный snapshot."],
+ "last-design-outbox-clean":["Publisher отправляет событие до фиксации delivered. Сбой в этом промежутке оставляет pending запись, хотя Kafka уже приняла сообщение.","После рестарта publisher может снова отправить тот же event_id. Нельзя считать число публикаций равным числу уникальных бизнес-эффектов; consumer должен уметь распознавать дубли."],
+ "last-design-outbox-monitor":["Успешные HTTP операции могут скрывать проблему в асинхронной публикации. Количество pending полезно, но зависит от текущей нагрузки.","Измеряй возраст наиболее старой неопубликованной записи (now−created_at). Он напрямую показывает, как долго хотя бы одно событие ждёт публикации. Дополняй метриками pending, retries и ошибок publisher."],
+ "last-design-reconciliation":["Неполученный ответ внешнего платежа означает неизвестный результат, а не автоматически отказ. Повтор с новой идентичностью может удвоить эффект.","Запроси статус по тому же стабильному operation/payment ID у авторитетного API. Если он подтверждает успех, согласуй локальное состояние; если неопределён, соблюдай правила повторной проверки и идемпотентности."],
+ "last-design-token-expiry":["Lease может истечь, пока worker остановился из-за GC pause, задержки сети или долгого I/O. Даже регулярное продление не гарантирует, что старая горутина перестанет писать после истечения.","Новый worker получает новое возрастающее поколение. Защищаемый ресурс обязан сравнивать fencing token и отклонять более старое поколение; это не просто проверка наличия lock key в Redis."],
+ "last-design-tenant-quota":t=>["Общий ограниченный backlog защищает память, но один tenant может занять всю очередь. Квота на tenant добавляет изоляцию и справедливость.",t.id.includes("-gen-")?(()=>{const [all,limit]=numberList(t.question);return `Общая ёмкость ${all}, лимит одного tenant ${limit}. Один tenant может занять не более min(${all},${limit})=${Math.min(all,limit)} мест.`})():"Установи общий лимит и ограничение/справедливый планировщик по tenant. Когда отдельная квота исчерпана, отклоняй или замедляй этого арендатора, сохраняя обслуживание остальных."],
+ "last-design-load-shed":t=>["Load shedding — контролируемый отказ от части менее важной работы, чтобы не наращивать очередь и не потерять доступность критических операций.",t.id.includes("-gen-")?(()=>{const [cap,r]=numberList(t.question);return `Вход ${r}/с, мощность ${cap}/с. Для устойчивости без роста очереди нужно убрать из текущего потока минимум max(0,${r}−${cap})=${Math.max(0,r-cap)}/с. Отложенная вне очереди работа тоже должна иметь ограничение.`})():"Явно определи приоритеты, лимиты и правила отказа. Например, ограничить второстепенный фон, сохраняя основные пользовательские записи. Не отклоняй произвольно запросы, нарушая контракт."],
+ "last-design-migration-read":["Backfill заполняет новую схему постепенно; пока идёт копирование, там могут отсутствовать строки или новые записи могут устареть.","Проверяй полноту и согласованность нового источника с прежним, учитывай конкурентные записи, переключай небольшой трафик с сравнением результатов и оставляй путь rollback. Не переключай чтение только из-за факта запуска backfill."],
+ "last-design-shadow":["Shadow execution запускает новый алгоритм на копиях реальных запросов, не используя результат в ответе клиенту. Это позволяет сравнивать качество и задержки.","Старый алгоритм остаётся авторитетным. Новый не должен совершать реальные побочные эффекты и перегружать зависимости: ограничь долю трафика/ресурсы и учитывай приватность входов. Сравни результаты по согласованным метрикам."],
+ "last-design-canary":t=>["Canary — новая версия обслуживает небольшую долю трафика для раннего обнаружения регрессий. Rollout расширяют по проверяемому критерию, а не по времени как таковому.",t.id.includes("-gen-")?(()=>{const [requests,errors,old]=numberList(t.question),pct=errors/requests*100;return `Новая версия: ${errors}/${requests}×100%=${pct}% ошибок против ${old}% на старой. При подтверждённой сопоставимости это ухудшение: приостановить расширение rollout и расследовать. Нужен также достаточный объём наблюдений.`})():"Сопоставляй error rate, p95/p99, трафик, бизнес-результаты и объём данных. Если показатели хуже допустимого порога, останови rollout либо откати безопасно."],
+ "last-design-event-contract":["Wire-совместимость означает, что старый consumer способен декодировать байты. Она не доказывает, что поле понимается в том же смысле.","Если amount=100 раньше означало 100 рублей, а теперь 100 копеек, старый обработчик продолжит читать 100 рублей и даст ошибку в 100 раз. Нужен явный новый контракт/единица измерения, миграция и совместимые tests."]
+});
+Object.assign(REVIEWED_LABS,{
+ "backend-lab-sd-messenger":[
+ "Для 1000 пользователей сначала минимальная система: клиент отправляет запрос → Go API проверяет права и записывает сообщение в PostgreSQL. История переживает перезапуск, не требуется сразу шардирование.",
+ "Подключённым клиентам нужен realtime WebSocket endpoint с авторизованными подписками. Отдельно обеспечиваем восстановление пропущенных событий; соединение не является хранилищем истории.",
+ "Запись сообщения и outbox одной транзакцией. Publisher отправляет событие в брокер, push и search consumers читают независимо. Дубликаты возможны, нужны устойчивые event_id и идемпотентная обработка.",
+ "100 исходных сообщений/с × 20 получателей = 2000 доставок/с. Это отличная от write RPS метрика; один запрос создания сообщения порождает много операций доставки.",
+ "После reconnect клиент передаёт last applied sequence/cursor. Сервер возвращает записи после него по правам; клиент обнаруживает пропуски и дубли, при недоступной истории выполняет resync."
+ ],
+ "backend-lab-sd-shop":[
+ "Go API и PostgreSQL хранят товары, корзины, заказы и остатки. Это минимальный источник истины; добавляем компоненты только после выявления требований и нагрузки.",
+ "Для часто читаемого каталога cache-aside с TTL: чтение кеша, при промахе БД и заполнение. После commit изменения инвалидируем. Важно, что краткая устарелость разрешена только для каталога.",
+ "Атомарный UPDATE ... WHERE free>0 не позволяет двум запросам забрать одно последнее место. Проверить rows affected и в той же транзакции сохранить заказ.",
+ "Потерянный HTTP ответ платежа означает неопределённость. Повтор с тем же idempotency key и запрос статуса по стабильному ID; локальный заказ имеет явные состояния, reconciliation исправляет расхождения."
+ ],
+ "backend-lab-sd-calendar":[
+ "events хранят само событие, attendees связывают event и пользователя через FK, отдельно содержат индивидуальный статус RSVP. Индексы выбираем по запросам участников и диапазонов.",
+ "Еженедельное правило «9:00 местного времени» хранится вместе с IANA timezone, например Europe/Berlin. Вычисляем occurrences с учётом DST; простое добавление 7×24 часов к UTC может сдвинуть местное время.",
+ "CRUD фиксирует событие/приглашение и outbox. Worker доставляет уведомления позже, поэтому HTTP-запрос не ждёт отправки email/push. Повторы требуют idempotent event_id.",
+ "Free/busy зависит от пользователя и интервала, а также прав/версии календаря. Кешируем с ключом, содержащим нужный диапазон, и инвалидируем при изменениях; не выдаём приватные детали без прав."
+ ],
+ "backend-lab-sd-files":[
+ "Большие байты храним в object storage; в PostgreSQL — ID, владелец, ACL, состояние загрузки и ссылка на объект. Это позволяет обрабатывать метаданные транзакционно без хранения 100 МБ в ответах API.",
+ "После проверки права на загрузку API выдаёт короткоживущую ссылку с ограничением операции и ключа. Клиент отправляет объект напрямую в storage, затем backend подтверждает загрузку и проверяет метаданные.",
+ "Создаём сохраняемое задание миниатюры после готовности исходного объекта. Worker повторяется при сбоях; использует устойчивый ключ задачи и версии, чтобы не размножать результат.",
+ "Перед выдачей приватной ссылки проверяем текущий ACL и состояние объекта. Ограничиваем TTL/назначение presigned URL, не помещаем приватный файл в общедоступный CDN cache."
+ ],
+ "backend-lab-sd-shortlink":[
+ "Таблица code UNIQUE, target_url хранит одно соответствие короткого кода целевой ссылке. Уникальность — защита от гонки при создании.",
+ "Случайный код может совпасть. INSERT UNIQUE обнаружит коллизию даже при одновременных запросах; сгенерируй другой код с ограниченным числом повторов.",
+ "При 10 000 чтений/с измерь горячие коды и DB load. Cache-aside в Redis позволяет отдавать redirect из кеша; при miss читаем БД, учитываем TTL, инвалидацию и удаление.",
+ "Клики можно сохранять/публиковать асинхронно, чтобы latency redirect не зависела напрямую от аналитики. Заранее определи допустимые потери/повторы, batch и backpressure."
+ ],
+ "backend-lab-sd-booking":[
+ "PostgreSQL хранит авторитетное состояние места и брони; транзакции и ограничения защищают бизнес-инвариант.",
+ "Атомарный UPDATE WHERE state='free' или UNIQUE активной брони позволяет одному запросу успешно зарезервировать место. Проверяем число изменённых строк, остальные получают отказ.",
+ "Сохраняем expires_at в БД. Worker выбирает истёкшие активные брони и освобождает условным UPDATE только при неизменившемся состоянии. Повтор не освобождает место второй раз.",
+ "Оплата и истечение могут гоняться. Атомарно проверяем текущий status и допустимость перехода; если платёж уже произошёл, но бронь истекла, нужна явно определённая компенсация/refund или другой согласованный контракт."
+ ],
+ "backend-lab-sd-feed":[
+ "При небольшой нагрузке достаточно Go API и PostgreSQL posts/follows. Запрос ленты выбирает посты авторов подписок в едином порядке.",
+ "Push/fan-out-on-write для обычного автора позволяет асинхронно положить ID нового поста в ленты его подписчиков. Чтение быстрее, запись создаёт дополнительные операции.",
+ "У крупного автора миллион подписчиков: push на каждый пост создаёт большую очередь и write amplification. Pull крупных авторов на чтении и push обычных — гибридный компромисс.",
+ "Объединяем предварительно подготовленные и запрошенные потоки по устойчивому ключу (created_at,id). Удаляем дубли по ID, курсор формируем по общей границе, проверяем пропуски и права."
+ ]
+});
