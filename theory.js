@@ -291,7 +291,7 @@ function algorithmFrames(t){
 // Use the already tested teaching models; never label a generic example a trace.
 function taskExplanationFrames(t,current){
  const models=[["Дополнительная модель",()=>extraTaskFrames(t)],["Указатели",()=>pointerTrace(t)],["Слайсы",()=>sliceTaskFrames(t)],["Данные",()=>mapStructFrames(t)],["Циклы и функции",()=>loopFunctionFrames(t)],["Алгоритм",()=>algorithmFrames(t)]];
- for(const [kind,fn] of models){try{const frames=fn();if(frames.length)return {kind:"state",title:kind,frames:frames.map(f=>labelTeachingState(t,f))};}catch(e){/* unsupported shape: use clearly labeled explanation below */}}
+ for(const [kind,fn] of models){try{const frames=fn();if(frames.length)return {kind:"state",title:kind,frames:frames.map((f,i)=>explainTeachingTransition(t,labelTeachingState(t,f),i?labelTeachingState(t,frames[i-1]):null))};}catch(e){/* unsupported shape: use clearly labeled explanation below */}}
  if(t.steps?.length)return {kind:"reasoning",title:"Разбор шагов задачи",frames:t.steps.map(s=>({code:s.question,note:s.explanation||t.explanation,state:{ "Ответ":s.answers[0],"Подсказка":s.hint||t.hint||""}}))};
  const guide=guidedSolution(t);
  return {kind:"reasoning",title:"Разбор условия (не исполнение кода)",frames:[{code:current.question,note:current.hint||t.hint||"Определи, какое правило проверяется."},...(guide.specific?guide.lines:[]),{code:"Почему этот ответ",note:current.explanation||t.explanation,state:{"Ответ":current.answers[0]}}]};
@@ -338,9 +338,19 @@ function extraTaskFrames(t){
 }
 
 function labelTeachingState(t,f){
- const identifiers=new Set((t.code||"").match(/[\p{L}_][\p{L}\p{N}_]*/gu)||[]);
+ const identifiers=new Set((t.code||"").replace(/"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|\/\/[^\n]*/g,"").match(/[\p{L}_][\p{L}\p{N}_]*/gu)||[]);
  const state={},derived={};
  const names={l:"Левая граница (условное обозначение)",r:"Правая граница (условное обозначение)",m:"Индекс середины",ans:"Результат поиска",buffer:"Содержимое буфера канала",closed:"Канал закрыт?",cap:"Ёмкость",len:"Длина",stack:"Стек отложенных вызовов",output:"Вывод программы",result:"Результат вычисления",type:"Динамический тип",value:"Значение",byteLen:"Число байтов",runeLen:"Число кодовых точек",counts:"Таблица частот",min:"Минимальное значение",q:"Частное / значение в модели",remainder:"Остаток",deferred:"Отложенный вызов",main:"Главная горутина",worker:"Рабочая горутина",byte:"Байт",symbol:"Символ"};
  for(const [k,v] of Object.entries(f.state||{})){if(identifiers.has(k)&&!["len","cap","type","byte"].includes(k))state[k]=v;else derived[names[k]||("Учебное обозначение: "+k)]=v;}
- return {...f,state,derived};
+ const vars={},refs={},rows=[];for(const [k,v] of Object.entries(f.vars||{})){if(identifiers.has(k))vars[k]=v;else derived["Ячейка памяти: "+k]=v}for(const [k,v] of Object.entries(f.refs||{})){if(identifiers.has(k))refs[k]=v;else derived["Ссылка модели: "+k]=v}for(const row of f.rows||[]){const base=row.name.match(/^[\p{L}_][\p{L}\p{N}_]*/u)?.[0];if(base&&identifiers.has(base))rows.push(row);else derived["Данные модели: "+row.name]=row.values}return {...f,state,derived,vars,refs,rows};
+}
+
+function explainTeachingTransition(t,f,prev){
+ const show=v=>v===null?"nil":Array.isArray(v)?"["+v.join(", ")+"]":typeof v==="object"?JSON.stringify(v):String(v);
+ const changes=[];
+ for(const [k,v] of Object.entries(f.state||{})){if(prev&&Object.hasOwn(prev.state||{},k)&&JSON.stringify(v)!==JSON.stringify(prev.state[k]))changes.push(k+": "+show(prev.state[k])+" → "+show(v));else if(!prev||!Object.hasOwn(prev.state||{},k))changes.push(k+" = "+show(v))}
+ for(const [k,v] of Object.entries(f.vars||{})){if(!prev||!Object.hasOwn(prev.vars||{},k))changes.push(k+" = "+show(v));else if(v!==prev.vars[k])changes.push(k+": "+show(prev.vars[k])+" → "+show(v))}
+ for(const [k,v] of Object.entries(f.refs||{})){if(!prev||!Object.hasOwn(prev.refs||{},k)||v!==prev.refs[k])changes.push(k+" хранит "+(v===null?"nil":"адрес "+v))}
+ for(const r of f.rows||[]){const old=prev?.rows?.find(x=>x.name===r.name);if(!old||JSON.stringify(old.values)!==JSON.stringify(r.values))changes.push(r.name+": "+(old?show(old.values)+" → ":"")+show(r.values))}
+ return {...f,changes};
 }
