@@ -212,3 +212,5 @@ for(const topic of ["PostgreSQL","Kafka","Redis","HTTP","gRPC","Сети","Docke
 assert.equal(a.run('TASKS.filter(t=>t.lab).length'),28);
 assert.equal(a.run('TASKS.filter(t=>t.lab).every(t=>t.intro&&t.steps.every(s=>s.explanation)&&studyModule(t))'),true);
 console.log("OK: backend labs and topic selection");
+
+const coverage=a.run("taskExplanationCoverage(TASKS)");assert.equal(Object.keys(coverage).length,28);for(const [topic,c] of Object.entries(coverage)){assert.equal(c.total,c.state+c.reasoning,topic);assert.ok(c.total>0)}assert.equal(a.run('taskExplanationFrames(byId.get("algo-bubble-pass-01"),byId.get("algo-bubble-pass-01")).kind'),"state");assert.ok(a.run('taskExplanationFrames(byId.get("algo-bubble-pass-01"),byId.get("algo-bubble-pass-01")).frames.length')>3);console.log("Explanation coverage by topic",JSON.stringify(coverage));

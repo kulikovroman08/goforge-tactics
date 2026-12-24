@@ -287,3 +287,13 @@ function algorithmFrames(t){
  case 'algo-merge':{const a=s,b=arrays[1],r=[];let i=0,j=0;f('i,j := 0,0','Индексы первых необработанных элементов.',{a,b,r,i,j});while(i<a.length&&j<b.length){const takeA=a[i]<b[j];f('a[i] < b[j]',`${a[i]} < ${b[j]}: ${takeA}.`,{a,b,r,i,j});if(takeA)r.push(a[i++]);else r.push(b[j++]);f(takeA?'r=append(r,a[i]); i++':'r=append(r,b[j]); j++','Продвигаем только выбранный индекс.',{a,b,r,i,j});}f('i<len(a) && j<len(b)','Один массив исчерпан. Индекс len нельзя разыменовать.',{a,b,r,i,j});r.push(...a.slice(i));f('r=append(r,a[i:]...)','Добавляем остаток a; срез от len допустим.',{a,b,r,i,j});r.push(...b.slice(j));f('r=append(r,b[j:]...)','Добавляем остаток b. Три точки раскрывают элементы.',{a,b,r,i,j});break;}
  }return frames;
 }
+
+// Use the already tested teaching models; never label a generic example a trace.
+function taskExplanationFrames(t,current){
+ const models=[["Указатели",()=>pointerTrace(t)],["Слайсы",()=>sliceTaskFrames(t)],["Данные",()=>mapStructFrames(t)],["Циклы и функции",()=>loopFunctionFrames(t)],["Алгоритм",()=>algorithmFrames(t)]];
+ for(const [kind,fn] of models){try{const frames=fn();if(frames.length)return {kind:"state",title:kind,frames};}catch(e){/* unsupported shape: use clearly labeled explanation below */}}
+ if(t.steps?.length)return {kind:"reasoning",title:"Разбор шагов задачи",frames:t.steps.map(s=>({code:s.question,note:s.explanation||t.explanation,state:{ "Ответ":s.answers[0],"Подсказка":s.hint||t.hint||""}}))};
+ const guide=guidedSolution(t);
+ return {kind:"reasoning",title:"Разбор условия (не исполнение кода)",frames:[{code:current.question,note:current.hint||t.hint||"Определи, какое правило проверяется."},...(guide.specific?guide.lines:[]),{code:"Почему этот ответ",note:current.explanation||t.explanation,state:{"Ответ":current.answers[0]}}]};
+}
+function taskExplanationCoverage(tasks){const topics={};for(const t of tasks){const p=topics[t.topic]??={total:0,state:0,reasoning:0};p.total++;const r=taskExplanationFrames(t,t.steps?.[0]||t);p[r.kind]++;}return topics}
