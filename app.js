@@ -163,7 +163,7 @@ function solutionPanel(t,current,a){
  p.append(interactiveTaskExplanation(t,current));
  const details=el("details");details.append(el("summary","Дополнительные пояснения и теория"));p.append(details);
  details.append(el("h3","Как прийти к ответу"));for(const s of solutionStages(t)){details.append(el("p",s.question));if(s.hint)details.append(el("p","На что смотреть: "+s.hint));details.append(el("strong","Ответ: "+s.answer));if(s.explanation&&s.explanation!==t.explanation)details.append(el("p",s.explanation))}details.append(el("h3","Главное правило"),el("p",t.explanation));
- if(m){details.append(el("h3","Другой пример по теме (не код текущей задачи)"),studyLab(t))}
+ if(m){details.append(el("h3","Другой пример по теме (не код текущей задачи)"),studyLab(t),el("p","На собеседовании: "+m.interview),el("p","В production: "+m.production))}if(window.GoForgeWriting?.bank[t.topic])p.append(button("Закрепить тему — пишем руками",()=>{window.openWriting(t.topic);go("writing")},"wide"));
  return p;
 }
 function studyButtons(t,current){
