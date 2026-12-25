@@ -35,6 +35,8 @@ jobs:
       - run: go run test-http-conditional.go
       - run: node test-review-reasoning-v2.mjs
       - run: node test-ops-reasoning-v2.mjs
+      - run: node test-system-design-reasoning-v2.mjs
+      - run: node test-final-explanation-audit.mjs
       - run: go test -race -v test-review-practice_test.go
       - run: node test-sync.mjs
       - run: node --check design-studio.js
