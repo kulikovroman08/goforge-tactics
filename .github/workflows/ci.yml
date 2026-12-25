@@ -30,6 +30,7 @@ jobs:
       - run: node test-fundamental-execution-v2.mjs
       - run: node test-advanced-execution.mjs
       - run: node test-postgres-reasoning-v2.mjs
+      - run: node test-messaging-reasoning-v2.mjs
       - run: node test-sync.mjs
       - run: node --check design-studio.js
       - run: node test-design.mjs
@@ -72,3 +73,25 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: goforge_ci_only
           PGDATABASE: goforge_test
+
+  redis-validation:
+    runs-on: ubuntu-24.04
+    services:
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: command -v redis-cli || (sudo apt-get update && sudo apt-get install -y redis-tools)
+      - run: node test-redis-commands.mjs
+        env:
+          GOFORGE_REDIS_TEST: disposable-ci
