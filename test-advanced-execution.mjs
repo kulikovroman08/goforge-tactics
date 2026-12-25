@@ -1,0 +1,17 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const c={window:{}};for(const f of ['tasks.js','backend-labs.js','theory.js'])vm.runInNewContext(fs.readFileSync(f,'utf8'),c);
+const tasks=c.window.TASKS.filter(t=>['Go · Runtime','Go · Generics','Concurrency'].includes(t.topic));assert.equal(tasks.length,240);
+const plain=x=>JSON.parse(JSON.stringify(x)),compact=x=>x.replace(/\s+/g,'');let execCount=0,reason=0,framesTotal=0,reasonFrames=0;
+for(const t of tasks){let frames=plain(c.advancedExecutionFrames(t));const visible=plain(c.taskExplanationFrames(t,t.steps?.[0]||t)),lines=c.explanationSource(t).split('\n');
+ if(frames.length){execCount++;framesTotal+=frames.length;assert.equal(visible.kind,'state',t.id);assert.equal(visible.frames.length,frames.length,t.id);
+ for(const [i,f] of frames.entries()){assert.ok(f.sourceLine>0&&f.sourceLine<=lines.length&&compact(lines[f.sourceLine-1]).includes(compact(f.code)),t.id+' exact source '+f.code);assert.equal(visible.frames[i].sourceLine,f.sourceLine,t.id);assert.equal(visible.frames[i].note,f.note,t.id);assert.ok(f.note.length>15&&!/NaN|undefined/.test(JSON.stringify(f)),t.id);const ch=f.memory.channels.ch;if(ch){assert.ok(ch.buffer.length<=ch.cap,t.id);assert.ok(ch.cap>=0,t.id);}}
+ const last=frames.at(-1);if(!t.steps)assert.equal(last.state.result,t.answers[0],t.id);
+ if(['go-channel-close','channel-buffer-close','channel-range-buffer'].includes(t.templateId)){const i=frames.findIndex(f=>f.code==='close(ch)');assert.ok(i>0);assert.deepEqual(frames[i].memory.channels.ch.buffer,frames[i-1].memory.channels.ch.buffer,t.id);assert.equal(frames[i].memory.channels.ch.status,'закрыт');assert.equal(last.memory.channels.ch.buffer.length,0,t.id);}
+ if(t.templateId==='channel-range-buffer'){const sent=[...t.code.matchAll(/ch<-(-?\d+)/g)].map(x=>+x[1]);assert.deepEqual(frames.filter(f=>f.code==='for v:=range ch'&&Object.hasOwn(f.state,'v')).map(f=>f.state.v),sent);}
+ if(t.templateId==='channel-len'){const send=[...t.code.matchAll(/ch\s*<-\s*(-?\d+)/g)].map(x=>+x[1]);assert.deepEqual(last.memory.channels.ch.buffer,send.slice(1));}
+ if(t.templateId==='mutex'||t.templateId==='combo-mutex'){const writes=frames.filter(f=>f.code.includes(' +='));assert.equal(writes.length,2);assert.equal(writes[0].state.mu,'захвачен');assert.equal(writes[1].state.mu,'захвачен');assert.equal(last.state.mu,'свободен');}
+ if(t.templateId==='conc4-channel-happens-before'){const write=frames.findIndex(f=>/^x=\d/.test(f.code)),send=frames.findIndex(f=>f.code==='ch<-struct{}{}'),receive=frames.map(f=>f.code).lastIndexOf('<-ch');assert.ok(write<send&&send<receive);}
+ if(t.templateId==='go-runtime-escape'){assert.ok(!('x' in last.locals));assert.ok(last.memory.records.A.x===Number(t.answers[0]));}
+ }else{frames=plain(c.advancedReasoningV2(t));reason++;reasonFrames+=frames.length;assert.equal(visible.kind,'reasoning',t.id);assert.equal(visible.frames.length,frames.length,t.id);assert.ok(frames.length>=4,t.id);assert.ok(frames.every(f=>f.note.length>15),t.id);assert.ok(!/NaN|undefined/.test(JSON.stringify(frames)),t.id);if(t.id.includes('-gen-')&&/^[\d-]+(?:\s*(?:B|MiB|с))?$/.test(t.answers[0]))assert.ok(frames.some(f=>(f.note+" "+(f.calc||'')).includes(t.answers[0])),t.id);}
+}
+assert.equal(execCount,91);assert.equal(reason,149);console.log('PASS:',tasks.length,'Runtime/Generics/Concurrency positions;',new Set(tasks.map(t=>t.templateId)).size,'families;',execCount,'code traces /',framesTotal,'frames;',reason,'reasoning /',reasonFrames,'steps');
