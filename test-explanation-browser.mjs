@@ -17,7 +17,8 @@ try{
  const ids=await page.evaluate(()=>{
   const topics=[...new Set(TASKS.map(t=>t.topic))];
   const sample=topics.map(topic=>TASKS.find(t=>t.topic===topic&&!t.lab).id);
-  return [...new Set([...sample,"algo-insertion-step-01","algo-window-max-01","combo-reverse-01","go-assign-if-01","slice-copy-short-01","go-copy-overlap-01","backend-lab-kafka-outbox","backend-lab-sd-messenger","sql2-join-where-gen-02","final-interface-nil-pointer-03"].map(id=>byId.has(id)?id: TASKS.find(t=>t.templateId===id)?.id).filter(Boolean))];
+  const algorithmTemplates=[...new Set(TASKS.filter(t=>t.topic==="Алгоритмы").map(t=>t.templateId))].map(id=>TASKS.find(t=>t.templateId===id).id);
+  return [...new Set([...sample,...algorithmTemplates,"algo-merge-07","algo-insertion-step-01","algo-window-max-01","combo-reverse-01","go-assign-if-01","slice-copy-short-01","go-copy-overlap-01","backend-lab-kafka-outbox","backend-lab-sd-messenger","sql2-join-where-gen-02","final-interface-nil-pointer-03"].map(id=>byId.has(id)?id: TASKS.find(t=>t.templateId===id)?.id).filter(Boolean))];
  });
  async function prepare(id){
   return page.evaluate(id=>{
@@ -51,7 +52,10 @@ try{
   }
   const frames=await page.evaluate(()=>{const t=byId.get(state.active.id);return taskExplanationFrames(t,steps(t).at(-1)).frames.length});
   assert.ok(frames>=2,id);
-  for(let i=1;i<frames;i++)await trace.getByRole("button",{name:"Дальше →",exact:true}).click();
+  const algorithmCode=await page.evaluate(()=>{const t=byId.get(state.active.id);return t.topic==="Алгоритмы"&&!t.templateId.startsWith("complex-")});
+  async function checkActive(){if(!algorithmCode)return;assert.equal(await trace.locator(".trace-current").count(),1,id);assert.equal(await trace.locator(".trace-fragment").count(),1,id);assert.ok(await trace.locator(".trace-statement").isVisible(),id);const width=await trace.locator(".trace-code").evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth}));assert.ok(width.scroll<=width.client+2,id+" code horizontally clipped");}
+  await checkActive();
+  for(let i=1;i<frames;i++){await trace.getByRole("button",{name:"Дальше →",exact:true}).click();await checkActive();}
   assert.ok(await trace.getByRole("button",{name:"С начала",exact:true}).isVisible(),id);
   await trace.getByRole("button",{name:"← Назад",exact:true}).click();
   assert.ok(await trace.getByRole("button",{name:"Дальше →",exact:true}).isVisible(),id);

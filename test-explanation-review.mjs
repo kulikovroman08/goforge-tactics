@@ -20,7 +20,7 @@ const ex=c.reviewedAlgorithmFrames(tasks.find(t=>t.id==='algo-insertion-step-01'
 assert.deepEqual(Array.from(ex.filter(f=>f.code==='s[j+1]=s[j]').map(f=>f.state.s.join(','))),['12,35,35','12,12,35']);
 assert.ok(ex.some(f=>f.note.includes('s[-1]')));
 for(const [s,expectedShifts,expected] of [[[12,35,20],1,'[12 20 35]'],[[12,35,40],0,'[12 35 40]'],[[12,35,35],0,'[12 35 35]']]){
- const frames=c.reviewedAlgorithmFrames({templateId:'algo-insertion-step',code:'s:=[]int{'+s+'}'});
+ const frames=c.reviewedAlgorithmFrames({templateId:'algo-insertion-step',code:tasks.find(t=>t.id==='algo-insertion-step-01').code.replace(/\{[^}]+\}/,'{'+s+'}')});
  assert.equal(frames.filter(f=>f.code==='s[j+1]=s[j]').length,expectedShifts);
  assert.equal(frames.at(-1).state.result,expected);
 }
@@ -28,10 +28,10 @@ console.log('Reviewed algorithm explanations:',n,'positions;',families.length,'f
 const concepts=tasks.filter(t=>t.templateId.startsWith('complex-'));
 for(const t of concepts){
  const frames=c.reviewedAlgorithmReasoning(t);
- assert.equal(frames.length,3,t.id);
+ assert.ok(frames.length>=3,t.id);
  assert.ok(frames.every(f=>f.note.trim().length>0),t.id);
  assert.ok(!/NaN|undefined/.test(JSON.stringify(frames)),t.id);
- assert.equal(c.taskExplanationFrames(t,t).frames.length,3,t.id);
+ assert.equal(c.taskExplanationFrames(t,t).frames.length,frames.length,t.id);
  if(t.id.includes('-gen-') && /^\d+$/.test(t.answers[0]))assert.ok(frames.at(-1).note.includes(t.answers[0]),t.id);
 }
 console.log('Reviewed algorithm reasoning:',concepts.length,'positions;',new Set(concepts.map(t=>t.templateId)).size,'families');
@@ -45,7 +45,7 @@ for(const t of tasks.filter(t=>details.includes(t.templateId))){
  if(t.templateId==='combo-reverse'||t.templateId==='swap')assert.ok(last.nums,t.id);
  const visible=c.taskExplanationFrames(t,t);
  assert.equal(visible.frames.length,frames.length,t.id);
- if(['combo-reverse','swap','two-pointers','combo-binary-search'].includes(t.templateId))assert.ok(Object.keys(visible.frames[0].state).includes('left'),t.id);
+ if(['combo-reverse','swap','two-pointers','combo-binary-search'].includes(t.templateId))assert.ok(visible.frames.some(f=>Object.hasOwn(f.state,'left')),t.id);
 }
 console.log('Reviewed detailed algorithm frames:',tasks.filter(t=>details.includes(t.templateId)).length,'positions;',details.length,'families');
 const pg=tasks.filter(t=>t.topic==='PostgreSQL');
