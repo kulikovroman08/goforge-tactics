@@ -28,6 +28,7 @@ jobs:
       - run: node test-structured-execution.mjs
       - run: node test-control-execution.mjs
       - run: node test-fundamental-execution-v2.mjs
+      - run: node test-advanced-execution.mjs
       - run: node test-sync.mjs
       - run: node --check design-studio.js
       - run: node test-design.mjs
