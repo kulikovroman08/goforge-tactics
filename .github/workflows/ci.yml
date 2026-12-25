@@ -22,6 +22,7 @@ jobs:
       - run: node validate.mjs
       - run: node test-app.mjs
       - run: node test-explanation-review.mjs
+      - run: node test-algorithm-execution.mjs
       - run: node test-sync.mjs
       - run: node --check design-studio.js
       - run: node test-design.mjs

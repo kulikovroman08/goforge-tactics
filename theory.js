@@ -344,7 +344,7 @@ function extraTaskFrames(t){
 
 // Only shown after the learner completes the position. Assembled steps are
 // part of the actual solution, so their identifiers are real source variables.
-function explanationSource(t){return [t.code||"",...(t.steps||[]).map(s=>s.answers[0])].filter(Boolean).join("\n")}
+function explanationSource(t){return [t.code||"",...(t.steps||[]).map(s=>s.answers[0]),...(["swap","two-pointers"].includes(t.templateId)?[t.answers[0]]:[])].filter(Boolean).join("\n")}
 function labelTeachingState(t,f){
  const identifiers=new Set(explanationSource(t).replace(/"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|\/\/[^\n]*/g,"").match(/[\p{L}_][\p{L}\p{N}_]*/gu)||[]);
  const state={},derived={};
@@ -368,107 +368,8 @@ function explainMemoryFrame(t,f,i){const note=auditedMemoryNotes[t.templateId]?.
 
 // Reviewed explanations: use the actual values and identifiers from each position.
 // Each frame describes either a real operation or an explicitly named calculation.
-function reviewedAlgorithmFrames(t){
- const code=t.code||"",id=t.templateId;
- const arrays=[...code.matchAll(/\[\]int\{([^}]+)\}/g)].map(m=>m[1].split(",").map(Number));
- let s=arrays[0], frames=[];
- const put=(code,note,state,calc="")=>frames.push({code,note,state:JSON.parse(JSON.stringify(state)),calc});
- const fmt=a=>"["+a.join(" ")+"]";
- switch(id){
- case "algo-insertion-step":{
-  if(!s||s.length<3)return [];
-  const key=s[2];let j=1;
-  put("key:=s[2]",`Первые два элемента уже отсортированы. Элемент с индексом 2 нужно поместить между ними или рядом с ними. Сохраняем число ${key} отдельно в key, чтобы не потерять его при перезаписи ячеек.`,{s,key},`s[2] = ${key}`);
-  put("j:=1","j — индекс последнего элемента отсортированного префикса. Начинаем сравнивать справа, с ячейки 1.",{s,key,j});
-  while(j>=0){
-   const value=s[j], move=value>key;
-   put("for j>=0 && s[j]>key",`j = ${j} неотрицателен, поэтому можно прочитать s[${j}] = ${value}. Сравниваем с сохранённым key = ${key}. ${move?"Элемент больше ключа: освободим место сдвигом вправо.":"Элемент не больше ключа: сдвиги больше не нужны."}`,{s,key,j},`${j} >= 0 && ${value} > ${key} = ${move}`);
-   if(!move)break;
-   s[j+1]=value;
-   put("s[j+1]=s[j]",`Копируем ${value} из ячейки ${j} в ячейку ${j+1}. Два одинаковых числа временно допустимы: число ${key} хранится отдельно в key.`,{s,key,j},`s[${j+1}] = s[${j}] = ${value}`);
-   j--;
-   put("j--",`Переходим к предыдущей ячейке: j уменьшается на 1 и становится ${j}.`,{s,key,j});
-  }
-  if(j<0)put("for j>=0 && s[j]>key","j отрицателен. Левая часть && ложна, поэтому правая часть не вычисляется. Мы не обращаемся к s[-1]; цикл завершён.",{s,key,j},`${j} >= 0 = false`);
-  s[j+1]=key;
-  put("s[j+1]=key",`j указывает на последний подходящий элемент слева; вставлять нужно сразу после него. Записываем сохранённый ключ ${key} в ячейку ${j+1}.`,{s,key,j},`${j} + 1 = ${j+1}`);
-  put("fmt.Println(s)","Выводим слайс после вставки. Это один шаг сортировки вставками, а не произвольное перемещение всех элементов.",{s,result:fmt(s)},fmt(s));
-  break;
- }
- case "algo-stack-pop":{
-  const v=s.at(-1),i=s.length-1;
-  put(code.split("\n")[0],"Стек — условное название слайса: последним добавленный элемент извлекается первым (LIFO).",{s});
-  put("v := s[len(s)-1]",`len(s) = ${s.length}; последний индекс равен ${i}. Сохраняем число ${v} в v.`,{s,v},`${s.length} − 1 = ${i}; s[${i}] = ${v}`);
-  s=s.slice(0,-1);
-  put("s = s[:len(s)-1]","Двоеточие задаёт полуоткрытый диапазон от индекса 0 до последнего индекса, не включая его. Меняется длина слайса; это не удаление ячейки из памяти.",{s,v},`len(s) = ${s.length}`);
-  put("fmt.Println(v, len(s))","Печатаем сохранённое число и количество оставшихся элементов.",{s,v,result:`${v} ${s.length}`});break;
- }
- case "algo-queue-pop":{
-  let q=s;const v=q[0];
-  put(code.split("\n")[0],"Очередь FIFO: первым извлекается первый элемент слайса.",{q});
-  put("v := q[0]",`Читаем первый элемент (индекс 0) и сохраняем ${v} отдельно, не удаляя его пока.`,{q,v});
-  q=q.slice(1);
-  put("q = q[1:]","Срез с индексом 1 до конца пропускает прежний первый элемент. Новый q начинается со следующей ячейки общего массива; элементы не копируются и физически не стираются.",{q,v},`q[0] = ${q[0]}; len(q) = ${q.length}`);
-  put("fmt.Println(v, q[0], len(q))","Выводим извлечённое число, новый первый элемент и новую длину.",{q,v,result:`${v} ${q[0]} ${q.length}`});break;
- }
- case "algo-dedup":{
-  let w=1;
-  put("w:=1","Слайс отсортирован, поэтому равные числа стоят рядом. Первый элемент уже принят. w — индекс следующей свободной позиции в префиксе уникальных элементов.",{s,w});
-  for(let r=1;r<s.length;r++){
-   const v=s[r],last=s[w-1],different=v!==last;
-   put("if s[r]!=s[w-1]",`r — индекс проверяемого элемента; w-1 — индекс последнего принятого числа. ${different?"Числа различаются, сохраняем новое.":"Числа равны, пропускаем дубликат; w остаётся прежним."}`,{s,w,r},`s[${r}] = ${v}; s[${w-1}] = ${last}; ${v} != ${last} = ${different}`);
-   if(different){const pos=w;s[w++]=v;put("s[w]=s[r]; w++",`Записываем ${v} в ячейку ${pos}, затем увеличиваем w до ${w}. Исходный слайс пока имеет прежнюю длину.`,{s,w,r});}
-  }
-  put("fmt.Println(s[:w], w)",`Берём только первые ${w} элементов. Остаток массива не участвует в результате.`,{s,w,result:`${fmt(s.slice(0,w))} ${w}`});break;
- }
- case "algo-move-zero":{
-  let w=0;
-  put("w:=0","w — следующая позиция для ненулевого элемента. r в цикле будет индексом очередного элемента, v — его значением.",{s,w});
-  for(let r=0;r<s.length;r++){
-   const v=s[r];
-   put("if v!=0",v===0?"Значение равно нулю: ветка пропущена, w не меняется.":"Ненулевое значение: перемещаем его на позицию w.",{s,w,r,v},`${v} != 0 = ${v!==0}`);
-   if(v!==0){const pos=w,old=s[w];[s[w],s[r]]=[s[r],s[w]];w++;put("s[w],s[r]=s[r],s[w]; w++",`До записи читаем оба значения: ${v} и ${old}. Меняем ячейки ${pos} и ${r} (они могут совпадать), затем увеличиваем w.`,{s,w,r,v});}
-  }
-  put("fmt.Println(s)","Все ненулевые элементы стоят слева в прежнем относительном порядке, нули — справа.",{s,result:fmt(s)});break;
- }
- case "algo-frequency":{
-  const m={};
-  put("m:=map[int]int{}","Создаём пустую map: ключ — число из s, значение — сколько раз оно встретилось.",{s,m});
-  for(const v of s){const prev=m[v]||0;m[v]=prev+1;put("m[v]++",`v = ${v}. Чтение отсутствующего ключа int даёт 0. Оператор ++ увеличивает старое значение на 1 и записывает его обратно.`,{s,m,v},`m[${v}] = ${prev} + 1 = ${m[v]}`);}
-  const key=Number(code.match(/fmt\.Println\(m\[(-?\d+)\]/)[1]);put("fmt.Println(m["+key+"],len(m))","Первое число — частота указанного ключа, второе — количество разных ключей, а не количество всех элементов.",{s,m,result:`${m[key]||0} ${Object.keys(m).length}`});break;
- }
- case "algo-min-index":{
-  let k=0;
-  put("k:=0",`k — индекс лучшего кандидата на минимум. Начинаем с первого элемента s[0] = ${s[0]}.`,{s,k});
-  for(let i=1;i<s.length;i++){const old=k,less=s[i]<s[k];if(less)k=i;put("if s[i]<s[k]{k=i}",less?`Нашли меньшее число, заменяем индекс k на ${i}.`:"Условие ложно: индекс k не меняется. При равенстве сохраняется первое вхождение.",{s,k,i},`${s[i]} < ${s[old]} = ${less}`);}
-  put("fmt.Println(k,s[k])","Печатаем индекс первого минимального элемента и значение по этому индексу.",{s,k,result:`${k} ${s[k]}`});break;
- }
- case "algo-palindrome":{
-  let ok=true;put("ok:=true","Предполагаем, что последовательность читается одинаково с обеих сторон. Ищем несовпадающую пару.",{s,ok});
-  for(let l=0,r=s.length-1;l<r;l++,r--){const diff=s[l]!==s[r];if(diff)ok=false;put("if s[l]!=s[r]{ok=false;break}",diff?"Элементы различаются — это не палиндром. Ставим ok=false и выходим из цикла.":"Элементы равны — двигаем левую и правую границы к центру.",{s,l,r,ok},`${s[l]} != ${s[r]} = ${diff}`);if(diff)break;}
-  put("fmt.Println(ok,len(s))","Когда границы сошлись или найдена несовпадающая пара, печатаем результат проверки и длину.",{s,ok,result:`${ok} ${s.length}`});break;
- }
- case "algo-set-intersection":{
-  const a={},b=s;for(const m of code.matchAll(/(-?\d+):true/g))a[Number(m[1])]=true;
-  let c=0;put("c:=0","Map a хранит значения, входящие в первый набор. Слайс b перебираем последовательно. c — число совпадений.",{a,b,c});
-  for(const v of b){const hit=!!a[v];if(hit)c++;put("if a[v]{c++}",hit?"Ключ есть и его значение true. Увеличиваем c.":"Ключа нет; чтение bool даёт false. Не увеличиваем c.",{a,b,c,v},`a[${v}] = ${hit}`);}
-  put("fmt.Println(c)","Печатаем число элементов b, присутствующих в a. Если бы в b были повторы, они считались бы отдельно.",{a,b,c,result:String(c)});break;
- }
- case "final-algo-max-subarray":{
-  let cur=s[0],best=cur;
-  put("cur,best:=s[0],s[0]","cur — максимальная сумма непустого непрерывного отрезка, заканчивающегося текущим элементом; best — лучший результат среди просмотренных отрезков.",{s,cur,best});
-  for(const v of s.slice(1)){const prev=cur,reset=cur<0;cur=reset?v:cur+v;put("if cur<0{cur=v}else{cur+=v}",reset?"Предыдущая сумма отрицательна: она только ухудшила бы новый отрезок, начинаем с v.":"Предыдущая сумма неотрицательна: выгодно присоединить следующий элемент.",{s,v,cur,best},reset?`${prev} < 0; cur = ${v}`:`cur = ${prev} + ${v} = ${cur}`);const old=best;if(cur>best)best=cur;put("if cur>best{best=cur}",`Сравниваем сумму текущего отрезка с ранее лучшей. ${best!==old?"Обновляем best.":"best остаётся прежним."}`,{s,v,cur,best},`${cur} > ${old} = ${cur>old}`);}
-  put("fmt.Println(best)","Печатаем максимальную сумму, а не длину отрезка и не сумму всего слайса.",{s,cur,best,result:String(best)});break;
- }
- case "final-algo-brackets":{
-  const string=Array.from(code.matchAll(/"([^"]*)"/g),m=>m[1]).join("");let balance=0;
-  put("balance:=0","balance — разность числа открывающих и закрывающих скобок в уже просмотренной части строки.",{s:string,balance});
-  for(const v of string){const old=balance;balance+=v==="("?1:-1;put("if v=='(' {balance++}else{balance--}",v==="("?"Открывающая скобка добавляет 1.":"Закрывающая скобка вычитает 1.",{s:string,v,balance},`${old} ${v==="(" ? "+" : "−"} 1 = ${balance}`);}
-  put("fmt.Println(balance,len(s))","Печатаем итоговый баланс и длину строки. Нулевой баланс сам по себе ещё не доказывает правильную вложенность: для полной проверки нужно исключить отрицательный баланс на любом префиксе.",{s:string,balance,result:`${balance} ${string.length}`});break;
- }
- }
- return frames;
-}
+const algorithmPrimaryFamilies=new Set(["algo-insertion-step","algo-stack-pop","algo-queue-pop","algo-dedup","algo-move-zero","algo-frequency","algo-min-index","algo-palindrome","algo-set-intersection","final-algo-max-subarray","final-algo-brackets"]);
+function reviewedAlgorithmFrames(t){return algorithmPrimaryFamilies.has(t.templateId)?algorithmExecutionFrames(t):[]}
 
 // A conceptual calculation is not an execution trace. Use the actual numerical
 // variant when available, otherwise clearly introduce a tiny illustrative example.
@@ -480,7 +381,7 @@ function reviewedAlgorithmReasoning(t){
  switch(id){
  case "complex-nested-full":{
   const n=generated?num[0]:3;
-  return f("Внутренний цикл выполняется полностью при каждом проходе внешнего. Если в теле одна операция, считаем число вызовов work().",`При n = ${n} внешний цикл проходит ${n} раз. На каждом проходе внутренний цикл снова делает ${n} вызовов.`,generated?`Получаем ${n*n} вызовов.`:"При увеличении n вдвое работы становится примерно в 4 раза больше: O(n²).",`${n} × ${n} = ${n*n}`);
+  return [frame("Правило","Вложенные циклы: i — внешний индекс, j — внутренний; оба от 0 до n−1. Считаем вызовы work()."),...Array.from({length:n},(_,i)=>frame("Проход i = "+i,`При i=${i} j снова принимает значения от 0 до ${n-1}: ${n} вызовов.`,`${i*n} + ${n} = ${(i+1)*n}`)),frame("Итог",generated?`Получаем ${n*n} вызовов.`:"При увеличении n вдвое работы становится примерно в 4 раза больше: O(n²).",`${n} × ${n} = ${n*n}`)];
  }
  case "complex-sequential":{
   const [n,m]=generated?num:[3,2];
@@ -488,11 +389,11 @@ function reviewedAlgorithmReasoning(t){
  }
  case "complex-halving":{
   const n=generated?num[0]:16;const trail=[n];while(trail.at(-1)>1)trail.push(Math.floor(trail.at(-1)/2));
-  return f("Деление положительного целого числа на 2 сокращает оставшуюся величину примерно вдвое.",`Начинаем с ${n}; каждый переход — одна итерация. Когда значение стало 1, больше итераций нет.`,generated?`Число переходов равно ${trail.length-1}.`:"При удвоении исходного n требуется примерно один дополнительный шаг: O(log n).",trail.join(" → "));
+  return [frame("Правило","Делим положительное целое n на 2, пока n больше 1."),...trail.slice(1).map((v,i)=>frame("Итерация "+(i+1),`Было ${trail[i]}, стало ${v}. ${v===1?"Достигли 1, следующей итерации не будет.":"Продолжаем деление."}`,`${trail[i]} / 2 = ${v}`)),frame("Итог",generated?`Число переходов равно ${trail.length-1}.`:"При удвоении исходного n требуется примерно один дополнительный шаг: O(log n).",trail.join(" → "))];
  }
  case "complex-triangle":{
   const n=generated?num[0]:4;const seq=Array.from({length:n},(_,i)=>i);
-  return f("Внешний индекс i начинается с 0. На проходе i внутренний цикл j < i выполняется i раз.",`При n=${n} число вызовов на проходах: ${seq.join(", ")}. Складываем, а не умножаем одинаковые длины.`,generated?`Всего ${n*(n-1)/2} вызовов.`:"Сумма n(n−1)/2 растёт квадратично: O(n²).",`${seq.join(" + ")} = ${n*(n-1)/2}`);
+  return [frame("Правило","Внешний индекс i начинается с 0. Внутренний j < i поэтому выполняется i раз."),...seq.map(i=>frame("Проход i = "+i,i===0?"j=0; условие 0<0 ложно, ни одного вызова.":`j принимает значения от 0 до ${i-1}, выполняем ${i} вызовов.`,`${i*(i-1)/2} + ${i} = ${i*(i+1)/2}`)),frame("Итог",generated?`Всего ${n*(n-1)/2} вызовов.`:"Сумма n(n−1)/2 растёт квадратично: O(n²).",`${seq.join(" + ")} = ${n*(n-1)/2}`)];
  }
  case "complex-two-pointers-linear":{
   const n=generated?num[0]:4;
@@ -509,7 +410,7 @@ function reviewedAlgorithmReasoning(t){
  }
  case "complex-bfs-shortest":{
   const n=generated?num[0]:3;
-  return f("BFS — поиск в ширину. Сначала помещаем старт в очередь со слоем 0. Из очереди всегда извлекаем наиболее рано добавленную вершину.",`Соседи старта имеют расстояние 1; их ещё не посещённые соседи — расстояние 2, и так далее. Цель на слое ${n} означает путь из ${n} рёбер.`,generated?`Кратчайшее расстояние = ${n} рёбер.`:"В невзвешенном графе BFS находит кратчайший путь по числу рёбер; обычный DFS не гарантирует этого.");
+  return [frame("Правило","BFS — поиск в ширину: очередь FIFO, старт на слое 0. Каждый следующий слой на одно ребро дальше."),...Array.from({length:n},(_,i)=>frame("Слой "+(i+1),`Из уже обработанного слоя ${i} переходим к ранее не посещённым соседям. Их расстояние равно ${i+1}. ${i+1===n?"На этом слое обнаружена цель.":""}`,`${i}+1=${i+1}`)),frame("Итог",generated?`Кратчайшее расстояние = ${n} рёбер.`:"В невзвешенном графе BFS находит кратчайший путь по числу рёбер; обычный DFS не гарантирует этого.")];
  }
  case "complex-graph-visited":return f("В графе ребро может вести обратно к уже просмотренной вершине.", "Например, A→B и B→A. Без visited обход может бесконечно ставить A и B в очередь. С visited отмечаем A сразу при постановке, затем B; обратное ребро B→A игнорируем.", "Каждая вершина добавляется в очередь не более одного раза, поэтому не повторяем работу и не зацикливаемся.");
  case "complex-heap-topk":{
@@ -517,98 +418,212 @@ function reviewedAlgorithmReasoning(t){
   return f("Min-heap — куча (структура данных), в которой минимальный элемент стоит в корне. Для top-k храним только k лучших кандидатов.",`Для иллюстрации top-3: после 9, 4, 7 корень равен 4. Приходит 6 > 4: заменяем минимум на 6; остаются 6, 9, 7. Приходит 2 < 6: отбрасываем. Не нужно хранить весь поток.`,generated?`В этой задаче k = ${k}, n = ${n}. После заполнения каждый кандидат либо отбрасывается, либо заменяет минимум. Максимум ${k} элементов.`:"Память O(k); проверка минимума O(1), замена с восстановлением кучи O(log k). Heap не обязан быть полностью отсортирован.");
  }
  case "complex-dijkstra":{
-  if(generated){const [a,b,d]=num;return f("Вес — цена прохождения ребра. В обычной Дейкстре веса неотрицательны; обработка ближайшей вершины не будет отменена отрицательным ребром.",`Сравниваем два пути: прямой A→C стоит ${d}; путь A→B→C стоит ${a}+${b}.`,`Меньшая стоимость ${Math.min(a+b,d)}.`,`${a} + ${b} = ${a+b}; min(${a+b}, ${d}) = ${Math.min(a+b,d)}`)}
+  if(generated){const [a,b,d]=num;return [frame("Старт","Из A начинаем с расстояния 0. До B и C расстояния пока неизвестны (∞)."),frame("Обрабатываем A",`Проверяем исходящие рёбра A→B и A→C. Запоминаем найденные стоимости.`,`B=0+${a}=${a}; C=0+${d}=${d}`),frame("Обрабатываем B",`B ближе C (${a}<${d}); проверяем путь A→B→C и сравниваем с прежним расстоянием до C.`,`${a}+${b}=${a+b}; min(${a+b},${d})=${Math.min(a+b,d)}`),frame("Итог",`Меньшая стоимость ${Math.min(a+b,d)}. Все веса неотрицательные, поэтому обработка ближайшей вершины корректна.`)];}
   return f("Обычная Дейкстра фиксирует вершину с минимальным известным расстоянием.", "Если все веса ≥0, продолжение пути не может сделать эту вершину ближе. При отрицательном ребре уже зафиксированное расстояние может позднее уменьшиться.", "Правильное условие — неотрицательные веса. Для отрицательных рёбер нужны другие алгоритмы при соответствующих ограничениях.");
  }
  case "complex-monotonic":{
   const n=generated?num[0]:5;
+  if(generated){let l=0,r=100;const steps=[frame("Старт",`Ищем первый true для P(x) = x ≥ ${n}. Границы 0 и 100 заданы в условии.`)];while(l<r){const m=l+Math.floor((r-l)/2),ok=m>=n;steps.push(frame("Проверка середины",`l=${l}, r=${r}, середина ${m}. P(${m})=${ok}. ${ok?"Значение подходит: сдвигаем правую границу к середине.":"Не подходит: исключаем середину и всё левее."}`,`${l} + floor((${r} − ${l})/2) = ${m}`));if(ok)r=m;else l=m+1;}steps.push(frame("Итог",`Границы сошлись, первый true находится в ${l}.`));return steps;}
   return f("Предикат P(x) — вопрос, на который для каждого x можно ответить true или false. Монотонность означает, что после перехода false→true обратного перехода нет.",`Например, P(x) = x >= ${n}. При x=${n-1} ответ false; при x=${n} true; все большие x тоже true.`,generated?`Первый true находится в ${n}.`:"Бинарный поиск исключает половину диапазона именно из-за такой монотонности.");
  }
  case "complex-sliding-negative":return f("Правило движения окна должно гарантировать, что мы не пропускаем возможное решение. Для неотрицательных чисел удаление элемента не увеличивает сумму.", "При отрицательных это неверно. Например, окно [-4, 7] имеет сумму 3; удалив слева -4, получаем 7, то есть сумма выросла.", "Условие sum > target не обосновывает обычное сужение окна на произвольных отрицательных числах. Нужен другой инвариант или иной алгоритм.");
  case "complex-stable-sort":{
   const high=generated?num[0]:2,low=generated?num[1]:1;
-  return f("Стабильная сортировка сохраняет относительный порядок элементов с одинаковым ключом, но может перемещать группы разных ключей.",`Исходный порядок: A:${high}, B:${low}, C:${high}, D:${low}. Ключ ${low} меньше ${high}: группа B,D идёт первой. Внутри каждой группы исходный порядок сохраняется.`,"Порядок B D A C. Стабильность означает B перед D и A перед C, а не сохранение исходных индексов всех элементов.");
+  return [frame("Исходные записи",`Иллюстрация на записях A:${high}, B:${low}, C:${high}, D:${low}. Сортируем по числовому ключу, не по имени.`),frame("Меньший ключ",`Ключ ${low} меньше ${high}. Из исходной последовательности берём B, затем D; оба имеют ключ ${low}, их относительный порядок не меняем.`,"B D"),frame("Больший ключ",`Оставшиеся A и C имеют ключ ${high}. A раньше C во входе, поэтому ставим A перед C.`,"B D A C"),frame("Итог","Порядок B D A C. Стабильность означает сохранение относительного порядка при одинаковых ключах, а не сохранение исходных индексов всех элементов.")];
  }
  default:return [];
  }
 }
 
-function reviewedAlgorithmDetailFrames(t){
- const code=t.code||"",id=t.templateId, arrays=[...code.matchAll(/\[\]int\{([^}]+)\}/g)].map(m=>m[1].split(",").map(Number));
- let s=arrays[0], frames=[];const fmt=a=>"["+a.join(" ")+"]";
- const put=(code,note,state,calc="")=>frames.push({code,note,state:JSON.parse(JSON.stringify(state)),calc});
+function reviewedAlgorithmDetailFrames(t){return algorithmPrimaryFamilies.has(t.templateId)?[]:algorithmExecutionFrames(t)}
+
+// Each frame is one executed operation or condition in the actual exercise.
+// The highlighted statement is located in the original code (including selected
+// correct lines in assembly tasks). No future variable values are shown.
+const algorithmExecutionFamilies=new Set(["swap","two-pointers","combo-reverse","algo-binary-found","algo-binary-missing","algo-lower-bound","combo-binary-search","algo-two-sum-map","algo-prefix-sum","algo-prefix-count","algo-window-max","algo-stack-pop","algo-queue-pop","algo-dedup","algo-move-zero","algo-frequency","algo-merge","algo-reverse-loop","algo-palindrome","algo-set-intersection","algo-insertion-step","algo-bubble-pass","algo-min-index","algo-reverse-runes","final-algo-max-subarray","final-algo-brackets"]);
+function algorithmExecutionFrames(t){
+ const id=t.templateId;if(!algorithmExecutionFamilies.has(id))return [];
+ const source=explanationSource(t), lines=source.split("\n"),compact=x=>String(x).replace(/\s+/g,"");
+ const arrays=[...source.matchAll(/\[\]int\{([^}]*)\}/g)].map(m=>m[1]?m[1].split(",").map(Number):[]);
+ const frames=[],S={}; const fmt=v=>Array.isArray(v)?"["+v.join(" ")+"]":String(v);
+ const put=(statement,note,calc="",result,highlight)=>{
+  const needle=compact(statement);
+  const at=lines.findIndex(x=>compact(x)===needle);
+  const line=at>=0?at:lines.findIndex(x=>compact(x).includes(needle));
+  if(line<0)throw new Error(id+": statement absent: "+statement);
+  frames.push({code:statement,sourceLine:line+1,note,state:JSON.parse(JSON.stringify(result===undefined?S:{...S,result:String(result)})),calc,...(highlight?{highlight}:{})});
+ };
+ const init=(name,value,note)=>{S[name]=value;put(lines.find(x=>compact(x).startsWith(name+":=")),note,name+" = "+fmt(value))};
+ const a=arrays[0];
+ const initSlice=(name="s",value=a,note)=>init(name,value,note||`Создаём ${name} из чисел ${fmt(value)}. Индексы начинаются с 0, последний индекс — ${value.length-1}.`);
+ const cond=(statement,truth,description,calc)=>put(statement,description+" "+(truth?"Условие истинно — выполняем тело.":"Условие ложно — тело пропускаем."),calc+" = "+truth);
+ const output=(statement,value,note)=>put(statement,note,"Вывод: "+value,value);
+ const range=(statement,i,v,name="i")=>{if(name)S[name]=i;S.v=v;put(statement,`range берёт очередной элемент: ${name?"индекс "+i+", ":""}значение v = ${v}.`,`${name?name+" = "+i+"; ":""}v = ${v}`)};
+ const nextIndex=(k,statement)=>{const prev=S[k];S[k]++;put(statement,`Увеличиваем индекс ${k} на 1, чтобы перейти к следующему элементу.`,`${prev} + 1 = ${S[k]}`)};
+ const checkIndex=(k,expr,max)=>cond(expr,S[k]<max,`Проверяем границу цикла: ${k} = ${S[k]}, предельное значение = ${max}.`,`${S[k]} < ${max}`);
  switch(id){
- case "swap":case "combo-reverse":case "algo-reverse-loop": {
-  const short=id==="algo-reverse-loop",single=id==="swap",n=s.length;let left=0,right=n-1;
-  const L=short?"l":"left",R=short?"r":"right",A=short?"s":"nums",state=()=>({[A]:s,[L]:left,[R]:right});
-  put(`${L},${R}:=0,len(${A})-1`,`Это индексы, не числа из массива: первая позиция 0, последняя len-1 = ${right}. ${single?"Меняем только крайние элементы.":"Цель — развернуть весь слайс."}`,state());
-  while(left<right){
-   if(!single)put(`${L}<${R}`,`Границы ещё не встретились. ${left} < ${right}, значит есть пара для обмена.`,state());
-   const a=s[left],b=s[right];[s[left],s[right]]=[b,a];
-   put(`${A}[${L}],${A}[${R}] = ${A}[${R}],${A}[${L}]`,`Сначала читаются обе правые части: ${b} и ${a}. Затем Go записывает их соответственно в ячейки ${left} и ${right}; временная переменная не нужна.`,state());
-   if(single)break;
-   left++;right--;
-   put(short?"l,r=l+1,r-1":"left++; right--",`Крайние элементы уже на своих местах. Сдвигаем индексы внутрь: ${left}, ${right}.`,state());
+ case "algo-merge":{
+  const b=arrays[1],r=[];initSlice("a",a,`Литерал уже содержит числа ${fmt(a)} по возрастанию. Код не сортирует a: он дан отсортированным.`);
+  initSlice("b",b,`Литерал b также уже отсортирован: ${fmt(b)}. Задача — не сортировать входы, а слить их в один отсортированный r.`);
+  init("r",r,"Создаём новый пустой слайс r. Пока ни одного числа не перенесено.");
+  S.i=0;S.j=0;put("i,j:=0,0","i — индекс следующего числа в a, j — в b. Оба начинаются с 0.","i = 0; j = 0");
+  while(true){
+   const {i,j}=S,go=i<a.length&&j<b.length;
+   cond("i<len(a)&&j<len(b)",go,`Нужно, чтобы оба слайса ещё содержали необработанные элементы. len(a)=${a.length}, len(b)=${b.length}.`,`${i} < ${a.length} && ${j} < ${b.length}`);
+   if(!go)break;
+   const av=a[i],bv=b[j],takeA=av<bv;
+   put("if a[i]<b[j]",`Из уже отсортированных входов достаточно сравнить только первые оставшиеся числа. a[${i}]=${av}, b[${j}]=${bv}. ${takeA?"a[i] меньше: выполняем if, else пропускаем.":"a[i] не меньше: выполняем else, if пропускаем."}`,`${av} < ${bv} = ${takeA}`);
+   const name=takeA?"a":"b",idx=takeA?"i":"j",val=takeA?av:bv,old=fmt(r);
+   r.push(val);
+   put(`r=append(r,${name}[${idx}])`,`append добавляет ${val} в конец r, это именно ${takeA?"ветка if":"ветка else"}. r остаётся отсортированным: выбранное число — минимум из оставшихся. Индексы пока прежние.`,`${old} + ${val} → ${fmt(r)}`);
+   nextIndex(idx,idx+"++");
   }
-  if(!single)put(`${L}<${R}`,`Условие стало ложным: ${left} < ${right}. При нечётной длине центральный элемент не требует обмена.`,state());
-  put(single?"Результат обмена":"Результат разворота",single?"Средние элементы не изменились.":"Слайс полностью развёрнут на месте, без копии массива.",{...state(),result:fmt(s)},fmt(s));break;
+  for(const [name,arr,idx] of [["a",a,"i"],["b",b,"j"]]){
+   const rest=arr.slice(S[idx]),old=fmt(r);r.push(...rest);
+   put(`r=append(r,${name}[${idx}:]...)`,`Слайс ${name}[${S[idx]}:] — элементы с текущего индекса до конца: ${fmt(rest)}. ${rest.length?"Они уже отсортированы и не меньше ранее выбранных. ... передаёт их по одному в append.":"Остаток пуст: ... передаёт ноль элементов, r не меняется."}`,`${old} + ${fmt(rest)} → ${fmt(r)}`);
+  }
+  output("fmt.Println(r)",fmt(r),"Теперь r содержит все элементы обоих входов в порядке возрастания. Никакой отдельной сортировки a или b не было: порядок построен сравнениями и append.");break;
+ }
+ case "algo-bubble-pass":{
+  initSlice();S.i=0;put("i:=0","Начинаем один проход пузырьком, а не полную сортировку. На каждом шаге проверим двух соседей.","i = 0");
+  while(true){checkIndex("i","i<len(s)-1",a.length-1);if(S.i>=a.length-1)break;const i=S.i,x=a[i],y=a[i+1];
+   put("if s[i]>s[i+1]",`Сравниваем s[${i}]=${x} и s[${i+1}]=${y}. ${x>y?"Левое число больше; выполняем обмен.":"Порядок соседей уже правильный, обмен пропускаем."}`,`${x} > ${y} = ${x>y}`);
+   if(x>y){[a[i],a[i+1]]=[y,x];put("s[i],s[i+1]=s[i+1],s[i]",`Правая часть читается до записи. В ячейку ${i} записываем ${y}, в ячейку ${i+1} — ${x}. Больший элемент переместился на одну позицию вправо.`,`s[${i}]=${y}; s[${i+1}]=${x}`);}
+   nextIndex("i","i++");
+  }delete S.i;output("fmt.Println(s)",fmt(a),"После одного прохода максимальное число дошло до конца. Остальные числа могут ещё стоять не по возрастанию: для полной сортировки нужны дополнительные проходы.");break;
+ }
+ case "algo-insertion-step":{
+  initSlice("s",a,`В этом примере первые два числа ${a[0]} и ${a[1]} уже в порядке возрастания. Нужно вставить третий элемент в правильное место.`);
+  S.key=a[2];put("key:=s[2]",`Сохраняем s[2]=${S.key} отдельно, потому что дальше ячейку 2 можем перезаписать.`);
+  S.j=1;put("j:=1","j — индекс последнего элемента отсортированной части. Начинаем с двух элементов слева от key.");
+  while(true){const {j,key}=S,go=j>=0&&a[j]>key;cond("j>=0 && s[j]>key",go,j<0?"j отрицателен. Go не вычисляет правую часть &&, поэтому s[-1] не читается.":`Сравниваем s[${j}]=${a[j]} с key=${key}. ${go?"Число больше, сдвинем его вправо.":"Число не больше ключа — место найдено."}`,j<0?`${j} >= 0`:`${j} >= 0 && ${a[j]} > ${key}`);if(!go)break;
+   a[j+1]=a[j];put("s[j+1]=s[j]",`Копируем ${a[j]} из индекса ${j} в ${j+1}. Временный дубль нормален, key сохранён отдельно.`,`s[${j+1}]=${a[j]}`);S.j--;put("j--","Переходим к предыдущему элементу.",`${j} - 1 = ${S.j}`);
+  }
+  a[S.j+1]=S.key;put("s[j+1]=key",`Вставляем сохранённый ключ ${S.key} в индекс ${S.j+1}, сразу после последнего элемента, не большего key.`,`s[${S.j+1}]=${S.key}`);output("fmt.Println(s)",fmt(a),"Печатаем слайс после одного шага сортировки вставками.");break;
+ }
+ case "swap":case "combo-reverse":case "algo-reverse-loop":case "algo-reverse-runes":case "algo-palindrome":{
+  const palindrome=id==="algo-palindrome",runes=id==="algo-reverse-runes",combo=id==="combo-reverse",single=id==="swap",long=combo||single;
+  const A=long?"nums":runes?"r":"s",L=long?"left":"l",R=long?"right":runes?"h":"r";
+  const list=runes?Array.from(JSON.parse(source.match(/\[\]rune\(("(?:\\.|[^"\\])*")\)/)[1])):a;
+  initSlice(A,list,runes?`Преобразуем строку в слайс рун ${fmt(list)}. Каждая ячейка хранит целую кодовую точку Unicode, не байт. В модели показываем символ вместо числового значения руны.`:undefined);
+  if(palindrome){S.ok=true;put("ok:=true","Предполагаем, что последовательность — палиндром. Ищем несовпадающую зеркальную пару.");}
+  S[L]=0;S[R]=list.length-1;put(`${L},${R}:=0,len(${A})-1`,`Левая граница — индекс 0, правая — последний индекс ${list.length-1}. Это позиции, не значения элементов.`);
+  while(true){
+   const l=S[L],r=S[R];
+   if(!single){cond(`${L}<${R}`,l<r,"Проверяем, осталась ли пара различных индексов.",`${l} < ${r}`);if(l>=r)break;}
+   const x=list[l],y=list[r];
+   if(palindrome){const diff=x!==y;put("if s[l]!=s[r]",`Сравниваем зеркальные элементы ${x} и ${y}. ${diff?"Они разные: палиндрома нет.":"Они равны: проверяем следующие."}`,`${x} != ${y} = ${diff}`);if(diff){S.ok=false;put("ok=false","Записываем false: найдено несовпадение.");put("break","Выходим из цикла сразу, больше сравнивать не нужно.");break;}}
+   else{[list[l],list[r]]=[y,x];put(`${A}[${L}],${A}[${R}]=${A}[${R}],${A}[${L}]`,`Go сначала считывает обе правые части (${y}, ${x}), затем пишет их в ячейки ${l} и ${r}. ${single?"Меняем только эту пару.":"Два крайних элемента заняли зеркальные позиции."}`,`${fmt([x,y])} → ${fmt([y,x])}`);}
+   if(single)break;
+   S[L]++;S[R]--;put(long?"left++; right--":`${L},${R}=${L}+1,${R}-1`,`Сдвигаем границы внутрь: левую увеличиваем на 1, правую уменьшаем на 1.`,`${l}+1=${S[L]}; ${r}-1=${S[R]}`);
+  }
+  if(palindrome){delete S.l;delete S.r;output("fmt.Println(ok,len(s))",`${S.ok} ${list.length}`,"Печатаем результат проверки и длину. Центральный элемент не требует сравнения.");}
+  else if(runes){delete S.l;delete S.h;output("fmt.Println(string(r))",list.join(""),"Преобразуем руны обратно в строку UTF-8. Символы не повредились.");}
+  else if(!long){delete S.l;delete S.r;output("fmt.Println(s)",fmt(list),"Печатаем полностью развёрнутый слайс.");}
+  else {const last=frames.at(-1);last.state.result=fmt(list);last.note+=" Получили "+fmt(list)+".";}
+  break;
  }
  case "two-pointers":{
-  let left=Number(code.match(/left := (\d+)/)[1]),right=Number(code.match(/right := (\d+)/)[1]);put("left; right","Это позиции, а не указатели на память. Для движения навстречу друг другу левую увеличиваем, правую уменьшаем.",{left,right});
-  const oldLeft=left,oldRight=right;left++;right--;put("left++; right--","++ добавляет единицу, -- вычитает единицу. Расстояние между позициями уменьшается на 2.",{left,right,result:`${left} ${right}`},`${oldLeft}+1=${left}; ${oldRight}-1=${right}`);break;
+  init("left",Number(source.match(/left\s*:=\s*(\d+)/)[1]),"Левый индекс обозначает позицию, а не адрес памяти.");
+  init("right",Number(source.match(/right\s*:=\s*(\d+)/)[1]),"Правый индекс находится правее; хотим приблизить границы.");
+  nextIndex("left","left++");const old=S.right;S.right--;put("right--","Уменьшаем правую границу. Расстояние между позициями уменьшилось на 2.",`${old}-1=${S.right}`,`${S.left} ${S.right}`);break;
  }
  case "algo-binary-found":case "algo-binary-missing":case "algo-lower-bound":case "combo-binary-search":{
   const lower=id==="algo-lower-bound",combo=id==="combo-binary-search",A=combo?"nums":"s",L=combo?"left":"l",R=combo?"right":"r",M=combo?"mid":"m";
-  const target=Number(code.match(lower?/s\[m\]\s*<\s*(-?\d+)/:/target\s*:=\s*(-?\d+)/)[1]);
-  let l=0,r=s.length-(lower?0:1),ans=-1;
-  const state=(m)=>({[A]:s,[L]:l,[R]:r,...(!lower?{target,ans}:{}),...(m!==undefined?{[M]:m}:{})});
-  put(`${L},${R}:=0,len(${A})${lower?"":"-1"}`,lower?"Ищем первый индекс, где элемент не меньше заданного числа. Правая граница — позиция после последней ячейки; это допустимый результат, но не индекс для чтения.":"Ищем точное совпадение в отсортированном слайсе. Обе границы входят. ans=-1 означает, что пока совпадения нет.",state());
-  while(lower?l<r:l<=r){
-   const m=l+Math.floor((r-l)/2),v=s[m];
-   put(`${M}:=${L}+(${R}-${L})/2`,`Средний индекс вычисляем целочисленным делением: дробная часть отбрасывается. Читаем ${A}[${m}] = ${v}.`,state(m),`${l} + (${r} − ${l})/2 = ${m}`);
-   if(!lower&&v===target){ans=m;put(`ans=${M}; break`,`Число ${v} равно target=${target}. Сохраняем именно индекс ${m}, а не само число. break выходит из цикла.`,state(m));break;}
-   if(v<target){l=m+1;put(`${L}=${M}+1`,`Число ${v} меньше ${target}. Из-за сортировки все элементы слева также слишком малы; исключаем и их, и середину. Новый левый индекс ${l}.`,state(m),`${v} < ${target} = true`);}
-   else{r=lower?m:m-1;put(`${R}=${M}${lower?"":"-1"}`,lower?`Число ${v} подходит (≥${target}), но раньше может быть ещё одно подходящее. Оставляем середину как возможную границу.`:`Число ${v} больше ${target}. Из-за сортировки середина и всё справа слишком велики; уменьшаем правую границу.`,state(m),`${v} < ${target} = false`);}
+  const target=Number(source.match(lower?/s\[m\]\s*<\s*(-?\d+)/:/target\s*:=\s*(-?\d+)/)[1]);
+  initSlice(A,a,`Числа ${fmt(a)} уже отсортированы во входном литерале. Бинарный поиск сам не сортирует данные.`);
+  if(!lower)init("target",target,`Цель — найти значение ${target}, вернуть нужно его индекс.`);
+  S[L]=0;S[R]=a.length-(lower?0:1);put(`${L},${R}:=0,len(${A})${lower?"":"-1"}`,lower?"Диапазон полуоткрытый: правая граница сразу после конца. Ищем первое число не меньше заданного.":"Обе границы включены, начало — 0, конец — последний допустимый индекс.");
+  if(!lower)init("ans",-1,"Пока ничего не найдено. -1 — признак отсутствия совпадения.");
+  while(true){const l=S[L],r=S[R],go=lower?l<r:l<=r;cond(`${L}${lower?"<":"<="}${R}`,go,`Проверяем, остался ли диапазон поиска.`,`${l} ${lower?"<":"<="} ${r}`);if(!go)break;
+   const m=l+Math.floor((r-l)/2),v=a[m];S[M]=m;put(`${M}:=${L}+(${R}-${L})/2`,`Вычисляем середину текущего диапазона; деление целых отбрасывает дробную часть. ${A}[${m}]=${v}.`,`${l}+(${r}-${l})/2=${m}`);
+   if(!lower){put(`if ${A}[${M}]==target`,`Проверяем точное совпадение: ${v} и ${target}. ${v===target?"Найдено совпадение.":"Совпадения нет, проверим направление."}`,`${v} == ${target} = ${v===target}`);if(v===target){S.ans=m;put(`ans=${M}`,"Сохраняем индекс середины, а не её значение.",`ans = ${m}`);put("break","Выходим из цикла, потому что нашли цель.");delete S[M];break;}}
+   const less=v<target;put(`if ${A}[${M}]<${lower?target:"target"}`,`Сравниваем ${v} с ${target}. ${less?"Значение слишком маленькое, ищем правее.":lower?"Значение подходит, но левее может быть ещё одно подходящее.":"Значение слишком большое, ищем левее."}`,`${v} < ${target} = ${less}`);
+   if(less){S[L]=m+1;put(`${L}=${M}+1`,`Отбрасываем середину и все элементы слева: они меньше цели из-за отсортированного входа.`,`${L}=${m}+1=${m+1}`);}else{S[R]=lower?m:m-1;put(`${R}=${M}${lower?"":"-1"}`,lower?"Оставляем середину как возможную границу первого подходящего числа.":"Отбрасываем середину и всё справа: они больше цели.",`${R}=${S[R]}`);}delete S[M];
   }
-  const result=lower?l:ans;
-  put(lower?"fmt.Println(l)":combo?"Результат ans":"fmt.Println(ans)",lower?`Границы встретились на позиции ${l}. Все левее меньше цели, а начиная с этой позиции — не меньше (или элементов не осталось).`:ans<0?`Левая граница ${l} больше правой ${r}; диапазон пуст. ans не изменился: совпадения нет.`:`Найден индекс ${ans}; цикл завершён через break.`,{...state(),result:String(result)});break;
+  const value=lower?S[L]:S.ans;
+  if(combo){const last=frames.at(-1);last.state.result=String(value);last.note+=" Итог: ans = "+value+".";}
+  else output(lower?"fmt.Println(l)":"fmt.Println(ans)",value,lower?`Первый подходящий индекс — ${value}. До него все числа меньше ${target}.`:value<0?"Диапазон пуст, совпадение не найдено; ans остался -1.":"Выводим найденный индекс, не само число.");break;
+ }
+ case "algo-window-max":{
+  initSlice("s",a,"Нужно найти наибольшую сумму пары соседних элементов. Размер окна — 2.");
+  S.sum=a[0]+a[1];put("sum:=s[0]+s[1]","Сумма первого окна: складываем первые два элемента.",`${a[0]} + ${a[1]} = ${S.sum}`,undefined,[0,1]);
+  S.best=S.sum;put("best:=sum","Пока проверено только первое окно. Запоминаем его сумму как лучший результат.");
+  S.i=2;put("i:=2","Следующее окно заканчивается на индексе 2. С него начинаем цикл.");
+  while(true){checkIndex("i","i<len(s)",a.length);if(S.i>=a.length)break;const i=S.i,old=S.sum,removed=a[i-2],added=a[i];S.sum+=added-removed;
+   put("sum+=s[i]-s[i-2]",`Новое окно: s[${i-1}]=${a[i-1]} остаётся, s[${i}]=${added} входит, s[${i-2}]=${removed} выходит. sum += означает sum = sum + выражение справа.`,`${old} + ${added} − ${removed} = ${S.sum} = ${a[i-1]} + ${added}`,undefined,[i-1,i]);
+   put("if sum>best",`Сравниваем текущее окно с лучшим результатом. ${S.sum>S.best?"Новое окно больше.":"Новое окно не больше, best не меняется."}`,`${S.sum} > ${S.best} = ${S.sum>S.best}`);
+   if(S.sum>S.best){S.best=S.sum;put("best=sum","Присваиваем best сумму текущего окна.",`best=${S.best}`);}
+   nextIndex("i","i++");
+  }delete S.i;output("fmt.Println(best)",S.best,"Выводим максимум по всем проверенным окнам, а не сумму последнего окна.");break;
  }
  case "algo-two-sum-map":{
-  const target=Number(code.match(/target\s*:=\s*(-?\d+)/)[1]);const seen={};
-  put("seen := map[int]int{}","Ключ — уже увиденное число, значение — его индекс. Для текущего v ищем число target-v, с которым сумма равна target.",{s,target,seen});
-  for(let i=0;i<s.length;i++){const v=s[i],need=target-v,ok=Object.hasOwn(seen,need);
-   put("if j, ok := seen[target-v]; ok",`Вычисляем недостающее число: ${target} − ${v} = ${need}. ${ok?"Ключ найден, ok=true.":"Такого ключа пока нет, ok=false."} Проверка ok нужна, потому что индекс 0 тоже допустим.`,{s,target,seen,i,v,ok,...(ok?{j:seen[need]}:{})},`${target} - ${v} = ${need}`);
-   if(ok){put("fmt.Println(j, i); break",`Ранее встретили ${need} на индексе ${seen[need]}, текущее число ${v} на индексе ${i}. Их сумма равна target. Печатаем два различных индекса и заканчиваем поиск.`,{s,target,seen,i,j:seen[need],result:`${seen[need]} ${i}`});break;}
-   seen[v]=i;put("seen[v] = i",`Запоминаем число ${v} и индекс ${i} только после поиска, чтобы не использовать тот же элемент дважды.`,{s,target,seen,i,v});
+  initSlice();const target=Number(source.match(/target\s*:=\s*(-?\d+)/)[1]);init("target",target,"Ищем два разных индекса, значения по которым дают эту сумму.");
+  const seen={};init("seen",seen,"Пустая map хранит число → индекс ранее просмотренного элемента.");
+  for(const [i,v] of a.entries()){
+   range("for i,v:=range s",i,v);
+   const need=target-v,ok=Object.hasOwn(seen,need);S.j=ok?seen[need]:0;S.ok=ok;
+   put("if j,ok:=seen[target-v];ok",`Выбираем число, которого не хватает до target: ${target}−${v}=${need}. ${ok?"Ключ уже есть, ok=true.":"Ключа нет, Go возвращает j=0 и ok=false. Нулевой индекс сам по себе не доказывает совпадение."}`,`seen[${need}] → j=${S.j}, ok=${ok}`);
+   if(ok){put("fmt.Println(j,i)",`Нашли ${need} на индексе ${S.j} и ${v} на индексе ${i}. Их сумма равна ${target}.`,`${need}+${v}=${target}`,`${S.j} ${i}`);put("break","Выходим из цикла после печати. Текущий элемент не записывается в seen.","Цикл завершён",`${S.j} ${i}`);break;}
+   delete S.j;delete S.ok;seen[v]=i;put("seen[v]=i",`Сохраняем число ${v} и его индекс ${i} только после проверки, чтобы не использовать элемент дважды.`,`seen[${v}]=${i}`);
   }break;
  }
  case "algo-prefix-sum":case "algo-prefix-count":{
-  const count=id==="algo-prefix-count",target=count?Number(code.match(/v==(-?\d+)/)[1]):null,p=Array(s.length+1).fill(0);
-  put("p := make([]int,len(s)+1)","make создаёт нулевой слайс из len(s)+1 элементов. p[0]=0 — пустой префикс. p[k] хранит результат для первых k элементов.",{s,p});
-  for(let i=0;i<s.length;i++){const v=s[i],add=count?Number(v===target):v;p[i+1]=p[i]+add;put(count?"p[i+1]=p[i];if v=="+target+"{p[i+1]++}":"p[i+1] = p[i]+v",count?`v=${v}. Сначала переносим прежний счётчик. ${v===target?"Значение равно искомому, прибавляем 1.":"Значение отличается, счётчик не меняется."}`:`v=${v} — очередной элемент. Берём накопленную сумму первых ${i} элементов и добавляем v. Записываем в следующую ячейку p.`,{s,p,i,v},`p[${i+1}] = ${p[i]} + ${add} = ${p[i+1]}`);}
-  const [,hi,lo]=code.match(/p\[(\d+)\]-p\[(\d+)\]/).map(Number),result=p[hi]-p[lo];put(`fmt.Println(p[${hi}]-p[${lo}])`,`p[${hi}] хранит результат для диапазона [0,${hi}), а p[${lo}] — для [0,${lo}). Вычитая их, оставляем только диапазон индексов от ${lo} включительно до ${hi} не включительно: ${fmt(s.slice(lo,hi))}.`,{s,p,result:String(result)},`${p[hi]} − ${p[lo]} = ${result}`);break;
+  const count=id==="algo-prefix-count",target=count?Number(source.match(/v==(-?\d+)/)[1]):null;
+  initSlice();const p=Array(a.length+1).fill(0);init("p",p,`make создаёт ${a.length+1} нулевых ячеек. p[0]=0 — пустой префикс, p[k] относится к первым k элементам.`);
+  for(const [i,v] of a.entries()){
+   range("for i,v:=range s",i,v);
+   if(count){p[i+1]=p[i];put("p[i+1]=p[i]",`Копируем счётчик предыдущего префикса в следующую ячейку.`,`p[${i+1}]=p[${i}]=${p[i]}`);const hit=v===target;put("if v=="+target,`Проверяем, равно ли текущее число ${v} искомому ${target}. ${hit?"Нужно прибавить 1.":"Счётчик уже верен, прибавлять не нужно."}`,`${v} == ${target} = ${hit}`);if(hit){p[i+1]++;put("p[i+1]++","Увеличиваем счётчик ровно на одно совпадение.",`p[${i+1}]=${p[i]}+1=${p[i+1]}`);}}
+   else{p[i+1]=p[i]+v;put("p[i+1]=p[i]+v",`Берём сумму первых ${i} элементов и добавляем v=${v}. Следующая ячейка хранит сумму первых ${i+1} элементов.`,`p[${i+1}]=${p[i]}+${v}=${p[i+1]}`);}
+  }delete S.i;delete S.v;
+  const [,hi,lo]=source.match(/p\[(\d+)\]-p\[(\d+)\]/).map(Number);
+  output(`fmt.Println(p[${hi}]-p[${lo}])`,p[hi]-p[lo],`p[${hi}]=${p[hi]} охватывает индексы [0,${hi}), p[${lo}]=${p[lo]} — [0,${lo}). Вычитание оставляет индексы [${lo},${hi}): ${fmt(a.slice(lo,hi))}. ${p[hi]}−${p[lo]}=${p[hi]-p[lo]}.`);break;
  }
- case "algo-bubble-pass":{
-  put("i:=0","Один проход сортировки пузырьком сравнивает соседние элементы слева направо. Максимум перемещается вправо, но весь массив может остаться неотсортированным.",{s});
-  for(let i=0;i<s.length-1;i++){const a=s[i],b=s[i+1],swap=a>b;put("if s[i]>s[i+1]",`Сравниваем соседей по индексам ${i} и ${i+1}. ${swap?"Левый больше: меняем их местами.":"Левый не больше правого: обмен не нужен."}`,{s,i},`${a} > ${b} = ${swap}`);if(swap){[s[i],s[i+1]]=[s[i+1],s[i]];put("s[i],s[i+1]=s[i+1],s[i]","Обе правые части вычисляются до присваивания. Больший элемент переместился на соседнюю позицию справа.",{s,i});}}
-  put("fmt.Println(s)","Цикл завершился, потому что последний допустимый левый индекс len(s)-2 уже обработан. Печатаем состояние после одного прохода.",{s,result:fmt(s)},fmt(s));break;
+ case "algo-stack-pop":case "algo-queue-pop":{
+  const stack=id==="algo-stack-pop",name=stack?"s":"q",i=stack?a.length-1:0;initSlice(name,a,stack?"Слайс изображает стек (LIFO): извлекаем последний элемент.":"Слайс изображает очередь (FIFO): извлекаем первый элемент.");
+  S.v=a[i];put(stack?"v:=s[len(s)-1]":"v:=q[0]",`Читаем ${name}[${i}]=${S.v}, сохраняем отдельно в v. Исходный слайс пока не изменился.`,`v=${S.v}`);
+  S[name]=stack?a.slice(0,-1):a.slice(1);put(stack?"s=s[:len(s)-1]":"q=q[1:]",stack?"Обрезаем видимый диапазон до последней ячейки, не включая её. Не стираем память и не сдвигаем другие элементы.":"Начинаем слайс с индекса 1, пропуская прежний первый элемент. Не копируем и не стираем элементы.",`${name}=${fmt(S[name])}; len=${S[name].length}`);
+  output(stack?"fmt.Println(v,len(s))":"fmt.Println(v,q[0],len(q))",stack?`${S.v} ${S[name].length}`:`${S.v} ${S[name][0]} ${S[name].length}`,stack?"Печатаем извлечённое значение и новую длину.":"Печатаем извлечённое значение, новое первое число и новую длину.");break;
  }
- case "algo-merge":{
-  const a=s,b=arrays[1],r=[];let i=0,j=0;
-  put("r:=[]int{}","Оба входных слайса отсортированы. r — новый результат, изначально пустой. i и j указывают на первые необработанные элементы a и b.",{a,b,r,i,j});
-  while(i<a.length&&j<b.length){const av=a[i],bv=b[j],takeA=av<bv;put("if a[i]<b[j]",`Сравниваем ближайшие необработанные числа: a[${i}]=${av}, b[${j}]=${bv}. Берём ${takeA?"из a":"из b"}.`,{a,b,r,i,j},`${av} < ${bv} = ${takeA}`);const val=takeA?a[i++]:b[j++];r.push(val);put(takeA?"r=append(r,a[i]);i++":"r=append(r,b[j]);j++",`Добавляем ${val} в результат. Увеличиваем только индекс того слайса, из которого взяли число. Входные слайсы не изменяются.`,{a,b,r,i,j});}
-  put("i<len(a)&&j<len(b)",`Один входной слайс закончился. Проверка не позволяет читать индекс, равный длине.`,{a,b,r,i,j},`${i}<${a.length} && ${j}<${b.length} = false`);
-  for(const [name,arr,index] of [["a",a,i],["b",b,j]]){const rest=arr.slice(index);r.push(...rest);put(`r=append(r,${name}[${name==="a"?"i":"j"}:]...)`,`Срез от индекса ${index} до конца: ${fmt(rest)}. Оператор ... передаёт каждый элемент среза как отдельный аргумент append. ${rest.length?"Добавляем оставшиеся отсортированные числа.":"Остаток пустой; ничего не добавляется."}`,{a,b,r,i,j});}
-  put("fmt.Println(r)","Печатаем объединённый отсортированный слайс.",{a,b,r,i,j,result:fmt(r)});break;
+ case "algo-dedup":{
+  initSlice("s",a,"Входные числа уже отсортированы; одинаковые стоят рядом. Будем записывать уникальные числа в начало того же слайса.");
+  init("w",1,"Первый элемент уже принят. w — следующая свободная позиция.");S.r=1;put("r:=1","Проверяем со второго элемента, индекс 1.");
+  while(true){checkIndex("r","r<len(s)",a.length);if(S.r>=a.length)break;const {r,w}=S,v=a[r],last=a[w-1],hit=v!==last;put("if s[r]!=s[w-1]",`Сравниваем текущий s[${r}] = ${v} с последним уникальным s[${w-1}] = ${last}. ${hit?"Разные — добавляем в уникальный префикс.":"Одинаковые — дубликат пропускаем."}`,`${v} != ${last} = ${hit}`);if(hit){a[w]=v;put("s[w]=s[r]",`Записываем ${v} на свободную позицию ${w}. Длина исходного слайса не меняется.`,`s[${w}]=${v}`);nextIndex("w","w++");}nextIndex("r","r++");}delete S.r;
+  output("fmt.Println(s[:w],w)",`${fmt(a.slice(0,S.w))} ${S.w}`,`Печатаем только первые ${S.w} элементов. Остаток исходного слайса не часть результата.`);break;
  }
- case "algo-reverse-runes":{
-  const m=code.match(/\[\]rune\(("(?:\\.|[^"\\])*")\)/);if(!m)return [];
-  const original=JSON.parse(m[1]),r=Array.from(original);let l=0,h=r.length-1;
-  put("r:=[]rune("+m[1]+")","Строку преобразуем в слайс рун: одна руна — кодовая точка Unicode, которая может занимать несколько байтов UTF-8. Меняем целые руны, а не отдельные байты.",{r,l,h});
-  while(l<h){const a=r[l],b=r[h];[r[l],r[h]]=[b,a];put("r[l],r[h]=r[h],r[l]",`Меняем руны на индексах ${l} и ${h}: «${a}» и «${b}». В левой и правой ячейке будут целые символы.`,{r,l,h});l++;h--;}
-  put("fmt.Println(string(r))","Границы сошлись или пересеклись. Преобразуем слайс рун обратно в корректную строку UTF-8.",{r,result:r.join("")});break;
+ case "algo-move-zero":{
+  initSlice();init("w",0,"w — позиция, куда нужно поместить следующий ненулевой элемент.");
+  for(let r=0;r<a.length;r++){const v=a[r];range("for r,v:=range s",r,v,"r");put("if v!=0",v===0?"Значение равно нулю, ветку пропускаем. w не меняется.":"Ненулевое значение, перемещаем к началу слайса.",`${v} != 0 = ${v!==0}`);if(v){const w=S.w,old=a[w];[a[w],a[r]]=[v,old];put("s[w],s[r]=s[r],s[w]",`Сначала считываем оба числа: ${v} и ${old}. Меняем значения ячеек ${w} и ${r}; если индексы одинаковы, ничего не меняется.`,`s[${w}]=${v}; s[${r}]=${old}`);nextIndex("w","w++");}}
+  delete S.r;delete S.v;output("fmt.Println(s)",fmt(a),"Весь проход завершён. Ненулевые числа слева в прежнем относительном порядке, нули справа.");break;
  }
- case "algo-window-max":return algorithmFrames(t);
+ case "algo-frequency":{
+  initSlice();const m={};init("m",m,"Пустая map: ключ — встреченное число, значение — количество его появлений.");
+  for(const [i,v] of a.entries()){range("for _,v:=range s",i,v,"");const old=m[v]||0;m[v]=old+1;put("m[v]++",`Чтение отсутствующего ключа int даёт 0. Увеличиваем значение ${old} на 1, записывая обратно.`,`m[${v}]=${old}+1=${m[v]}`);}delete S.v;
+  const key=Number(source.match(/fmt\.Println\(m\[(-?\d+)\]/)[1]);output(`fmt.Println(m[${key}],len(m))`,`${m[key]||0} ${Object.keys(m).length}`,"Первое число — частота указанного ключа, второе — сколько разных ключей записано в map.");break;
+ }
+ case "algo-min-index":{
+  initSlice();init("k",0,`Пока минимальным считаем первый элемент s[0]=${a[0]}; k — его индекс.`);S.i=1;put("i:=1","Начинаем сравнивать со второго элемента.");
+  while(true){checkIndex("i","i<len(s)",a.length);if(S.i>=a.length)break;const {i,k}=S,less=a[i]<a[k];put("if s[i]<s[k]",`Сравниваем s[${i}]=${a[i]} и текущий минимум s[${k}]=${a[k]}. ${less?"Найден меньший элемент.":"Меньшего числа нет, k остаётся прежним. При равенстве сохраняем первый индекс."}`,`${a[i]} < ${a[k]} = ${less}`);if(less){S.k=i;put("k=i","Запоминаем индекс нового минимума.",`k=${i}`);}nextIndex("i","i++");}delete S.i;output("fmt.Println(k,s[k])",`${S.k} ${a[S.k]}`,"Печатаем индекс первого минимального элемента и значение этого элемента.");break;
+ }
+ case "algo-set-intersection":{
+  const m={};for(const match of source.matchAll(/(-?\d+):true/g))m[Number(match[1])]=true;
+  init("a",m,"Map a содержит ключи первого набора со значением true.");
+  initSlice("b",a,"Слайс b — числа второго набора. Проверим в a каждое число из b.");
+  init("c",0,"c — количество совпадений, пока ноль.");
+  for(const [i,v] of a.entries()){range("for _,v:=range b",i,v,"");const hit=!!m[v];put("if a[v]",hit?"В map есть этот ключ, значение true.":"Ключ отсутствует: нулевое значение типа bool — false.",`a[${v}]=${hit}`);if(hit){const old=S.c;S.c++;put("c++","Увеличиваем счётчик совпадений.",`${old}+1=${S.c}`);}}delete S.v;output("fmt.Println(c)",S.c,"Выводим число элементов b, присутствующих в a. Если b содержит повторы, они считаются отдельно.");break;
+ }
+ case "final-algo-max-subarray":{
+  initSlice();S.cur=a[0];S.best=a[0];put("cur,best:=s[0],s[0]","cur — лучшая сумма непустого непрерывного отрезка, заканчивающегося текущим элементом; best — лучший результат среди просмотренных отрезков.");
+  for(const [i,v] of a.slice(1).entries()){range("for _,v:=range s[1:]",i+1,v,"");const old=S.cur,reset=old<0;put("if cur<0",reset?"Предыдущая сумма отрицательна: она ухудшит новый отрезок, начинаем заново.":"Предыдущая сумма неотрицательна: выгодно присоединить следующий элемент.",`${old} < 0 = ${reset}`);S.cur=reset?v:old+v;put(reset?"cur=v":"cur+=v",reset?"Начинаем новый отрезок с текущего значения.":"Расширяем непрерывный отрезок текущим значением.",reset?`cur=${v}`:`${old}+${v}=${S.cur}`);
+   const hit=S.cur>S.best;put("if cur>best",hit?"Текущая сумма больше прежнего максимума.":"Максимум не меняется.",`${S.cur} > ${S.best} = ${hit}`);if(hit){S.best=S.cur;put("best=cur","Сохраняем новую максимальную сумму.",`best=${S.best}`);}}
+  delete S.v;output("fmt.Println(best)",S.best,"Выводим максимальную сумму непрерывного отрезка, а не длину и не сумму всего слайса.");break;
+ }
+ case "final-algo-brackets":{
+  const str=Array.from(source.matchAll(/"([^"]*)"/g),m=>m[1]).join("");init("s",str,"Оператор + соединяет части строки. Получаем последовательность скобок, которую будет читать range.");
+  init("balance",0,"balance хранит разность числа открывающих и закрывающих скобок.");
+  for(const [i,v] of [...str].entries()){range("for _,v:=range s",i,v,"");const open=v==="(";put("if v=='('",open?"Это открывающая скобка; выполняем if.":"Это закрывающая скобка; выполняем else.",`'${v}' == '(' = ${open}`);const old=S.balance;S.balance+=open?1:-1;put(open?"balance++":"balance--","Изменяем баланс на единицу.",`${old} ${open?"+":"−"} 1 = ${S.balance}`);}delete S.v;
+  output("fmt.Println(balance,len(s))",`${S.balance} ${str.length}`,"Печатаем итоговый баланс и длину. Нулевой баланс сам по себе не доказывает правильную вложенность: для полной проверки нужен также неотрицательный баланс каждого префикса.");break;
+ }
  }
  return frames;
 }
