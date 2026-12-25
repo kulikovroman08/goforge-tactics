@@ -17,7 +17,7 @@ try{
  const ids=await page.evaluate(()=>{
   const topics=[...new Set(TASKS.map(t=>t.topic))];
   const sample=topics.map(topic=>TASKS.find(t=>t.topic===topic&&!t.lab).id);
-  const algorithmTemplates=[...new Set(TASKS.filter(t=>["Алгоритмы","Go · Указатели","Go · Слайсы"].includes(t.topic)).map(t=>t.templateId))].map(id=>TASKS.find(t=>t.templateId===id).id);
+  const algorithmTemplates=[...new Set(TASKS.filter(t=>["Алгоритмы","Go · Указатели","Go · Слайсы","Go · Map","Go · Структуры"].includes(t.topic)).map(t=>t.templateId))].map(id=>TASKS.find(t=>t.templateId===id).id);
   return [...new Set([...sample,...algorithmTemplates,"algo-merge-07","algo-insertion-step-01","algo-window-max-01","combo-reverse-01","go-assign-if-01","slice-copy-short-01","go-copy-overlap-01","backend-lab-kafka-outbox","backend-lab-sd-messenger","sql2-join-where-gen-02","final-interface-nil-pointer-03"].map(id=>byId.has(id)?id: TASKS.find(t=>t.templateId===id)?.id).filter(Boolean))];
  });
  async function prepare(id){
@@ -53,7 +53,7 @@ try{
   const frames=await page.evaluate(()=>{const t=byId.get(state.active.id);return taskExplanationFrames(t,steps(t).at(-1)).frames.length});
   if(id==="slice-reuse-01"||id==="slice-cap-limit-01"){assert.ok(await trace.getByRole("heading",{name:"Схема памяти"}).isVisible(),id);assert.ok(await trace.getByText("s → массив A",{exact:false}).count()===0,id);assert.ok(await trace.getByText("a → массив A",{exact:false}).isVisible(),id);}
   assert.ok(frames>=2,id);
-  const algorithmCode=await page.evaluate(()=>{const t=byId.get(state.active.id);return ["Алгоритмы","Go · Указатели","Go · Слайсы"].includes(t.topic)&&!t.templateId.startsWith("complex-")});
+  const algorithmCode=await page.evaluate(()=>{const t=byId.get(state.active.id);return ["Алгоритмы","Go · Указатели","Go · Слайсы","Go · Map","Go · Структуры"].includes(t.topic)&&!t.templateId.startsWith("complex-")});
   async function checkActive(){if(!algorithmCode)return;assert.equal(await trace.locator(".trace-current").count(),1,id);assert.equal(await trace.locator(".trace-fragment").count(),1,id);assert.ok(await trace.locator(".trace-statement").isVisible(),id);const width=await trace.locator(".trace-code").evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth}));assert.ok(width.scroll<=width.client+2,id+" code horizontally clipped");}
   await checkActive();
   for(let i=1;i<frames;i++){await trace.getByRole("button",{name:"Дальше →",exact:true}).click();await checkActive();}
