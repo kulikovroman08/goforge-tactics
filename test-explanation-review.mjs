@@ -50,7 +50,7 @@ for(const t of tasks.filter(t=>details.includes(t.templateId))){
 console.log('Reviewed detailed algorithm frames:',tasks.filter(t=>details.includes(t.templateId)).length,'positions;',details.length,'families');
 const pg=tasks.filter(t=>t.topic==='PostgreSQL');
 for(const t of pg){
- const f=c.reviewedDomainReasoning(t);assert.ok(f.length>=2,t.id);
+ const f=c.postgresReasoningV2(t);assert.ok(f.length>=4,t.id);
  assert.ok(f.every(f=>f.note?.trim()),t.id);
  assert.ok(!/NaN|undefined/.test(JSON.stringify(f)),t.id);
  assert.equal(c.taskExplanationFrames(t,t).frames.length,f.length,t.id);
