@@ -114,7 +114,7 @@ for(const t of concurrency){
 console.log('Reviewed concurrency explanations:',concurrency.length,'positions;',new Set(concurrency.map(t=>t.templateId)).size,'families');
 const testing=tasks.filter(t=>t.topic==='Тестирование');
 for(const t of testing){
- const f=c.reviewedDomainReasoning(t);assert.ok(f.length>=2,t.id);
+ const f=c.reviewReasoningV2(t);assert.ok(f.length>=2,t.id);
  assert.ok(f.every(f=>f.note?.trim()),t.id);
  assert.ok(!/NaN|undefined/.test(JSON.stringify(f)),t.id);
  assert.equal(c.taskExplanationFrames(t,t).frames.length,f.length,t.id);
@@ -130,9 +130,9 @@ for(const t of tools){
 console.log('Reviewed operations and architecture explanations:',tools.length,'positions;',new Set(tools.map(t=>t.templateId)).size,'families');
 const reviews=tasks.filter(t=>['Production','Code Review'].includes(t.topic));
 for(const t of reviews){
- const raw=c.reviewedCodeReviewFrames(t);
+ const raw=c.reviewExecutionV2(t);
  if(raw.length)assert.equal(raw.at(-1).state.result,t.answers[0],t.id);
- else assert.ok(c.reviewedDomainReasoning(t).length>=2,t.id);
+ else assert.ok(c.reviewReasoningV2(t).length>=2,t.id);
  const f=c.taskExplanationFrames(t,t).frames;assert.ok(f.length>=2,t.id);
  assert.ok(!/NaN|undefined/.test(JSON.stringify(f)),t.id);
 }
