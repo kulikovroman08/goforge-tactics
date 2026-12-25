@@ -18,6 +18,7 @@ jobs:
           cache: false
       - run: node --check app.js
       - run: node --check sw.js
+      - run: node release-version.mjs --check
       - run: node generate-variants.mjs --check
       - run: node validate.mjs
       - run: node test-app.mjs
@@ -25,6 +26,7 @@ jobs:
       - run: node test-algorithm-execution.mjs
       - run: node test-memory-execution.mjs
       - run: node test-structured-execution.mjs
+      - run: node test-control-execution.mjs
       - run: node test-sync.mjs
       - run: node --check design-studio.js
       - run: node test-design.mjs
@@ -34,5 +36,6 @@ jobs:
       - run: node test-writing.mjs
       - run: npm install --no-save --no-package-lock playwright@1.58.2
       - run: npx playwright install --with-deps chromium
+      - run: node test-release-browser.mjs
       - run: node test-flow-browser.mjs
       - run: node test-explanation-browser.mjs
