@@ -122,7 +122,7 @@ for(const t of testing){
 console.log('Reviewed testing explanations:',testing.length,'positions;',new Set(testing.map(t=>t.templateId)).size,'families');
 const tools=tasks.filter(t=>['Docker','Kubernetes','Go · Архитектура'].includes(t.topic));
 for(const t of tools){
- const f=c.reviewedDomainReasoning(t);assert.ok(f.length>=2,t.id);
+ const f=c.opsArchitectureV2(t);assert.ok(f.length>=2,t.id);
  assert.ok(f.every(f=>f.note?.trim()),t.id);
  assert.ok(!/NaN|undefined/.test(JSON.stringify(f)),t.id);
  assert.equal(c.taskExplanationFrames(t,t).frames.length,f.length,t.id);
