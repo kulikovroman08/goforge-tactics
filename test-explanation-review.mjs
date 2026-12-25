@@ -139,7 +139,7 @@ for(const t of reviews){
 console.log('Reviewed production and code review explanations:',reviews.length,'positions;',new Set(reviews.map(t=>t.templateId)).size,'families');
 const design=tasks.filter(t=>t.topic==='System Design');
 for(const t of design){
- const f=c.reviewedDomainReasoning(t);assert.ok(f.length>=2,t.id);
+ const f=c.systemDesignReasoningV2(t);assert.ok(f.length>=2,t.id);
  assert.ok(f.every(f=>f.note?.trim()),t.id);
  assert.ok(!/NaN|undefined/.test(JSON.stringify(f)),t.id);
  assert.equal(c.taskExplanationFrames(t,t).frames.length,f.length,t.id);
