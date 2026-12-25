@@ -1,4 +1,4 @@
-const BUILD="v29.11";
+const BUILD="v29.12";
 const CACHE="goforge-tactics-"+BUILD;
 const SCRIPTS=["app.js","writing-bank.js","writing-ui.js","tasks.js","backend-labs.js","design-model.js","design-studio.js","live-labs.js","design-references.js","flow-model.js","theory.js","sync.js"];
 const ASSETS=["./","./index.html","./manifest.webmanifest","./icon.svg",...SCRIPTS.map(file=>"./"+file+"?v="+BUILD)];

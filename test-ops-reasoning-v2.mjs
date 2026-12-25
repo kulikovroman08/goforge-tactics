@@ -1,0 +1,7 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const c={window:{}};for(const f of ['tasks.js','backend-labs.js','theory.js'])vm.runInNewContext(fs.readFileSync(f,'utf8'),c);const tasks=c.window.TASKS.filter(t=>['Docker','Kubernetes','Go · Архитектура'].includes(t.topic));assert.equal(tasks.length,75);assert.equal(new Set(tasks.map(t=>t.templateId)).size,39);let steps=0,computed=0;
+for(const t of tasks){const f=c.opsArchitectureV2(t),visible=c.taskExplanationFrames(t,t.steps?.[0]||t),q=t.question,a=(q.match(/\d+/g)||[]).map(Number),gen=t.id.includes('-gen-');assert.equal(visible.kind,'reasoning',t.id);assert.equal(visible.frames.length,f.length,t.id);assert.ok(f.length>=4&&f.every(x=>x.note.length>15),t.id);assert.ok(!/NaN|undefined/.test(JSON.stringify(f)),t.id);steps+=f.length;let answer;
+ if(gen)switch(t.templateId){case 'ops-readiness':answer=a[0]-1;break;case 'ops-liveness':case 'docker-image-container':case 'docker-ports':answer=a[0];break;case 'ops-startup':answer=a[0]*a[1]+' с';break;case 'ops-requests':answer=Math.floor(a[0]/a[1]);break;case 'ops-rolling':answer=a[0]-a[1];break;case 'ops-hpa':answer=Math.ceil(a[0]*a[1]/a[2]);break;}
+ if(answer!==undefined){assert.equal(String(answer),t.answers[0],t.id);computed++;}
+}
+console.log(`PASS: 75 Docker/Kubernetes/architecture positions / 39 families; ${steps} steps and ${computed} independent calculations`);
