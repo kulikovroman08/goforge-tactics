@@ -1,5 +1,5 @@
 "use strict";
-window.GOFORGE_APP_BUILD="v29.7";
+window.GOFORGE_APP_BUILD="v29.8";
 const TASKS=window.TASKS, byId=new Map(TASKS.map(t=>[t.id,t])), KEY="goforge-tactics-v1", day=86400000;
 const view=document.getElementById("view"), notice=document.getElementById("notice");
 const fresh=()=>({version:1,attempts:[],active:null,recent:[],reports:[],mode:"mix",topic:null});
