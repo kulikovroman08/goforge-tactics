@@ -1,0 +1,16 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const c={window:{}};for(const f of ['tasks.js','backend-labs.js','theory.js'])vm.runInNewContext(fs.readFileSync(f,'utf8'),c);
+const tasks=c.window.TASKS.filter(t=>['Go · Строки','Go · Интерфейсы','Go · Ошибки','Go · Фундамент'].includes(t.topic));assert.equal(tasks.length,257);assert.equal(new Set(tasks.map(t=>t.templateId)).size,29);
+const plain=x=>JSON.parse(JSON.stringify(x)),compact=x=>x.replace(/\s+/g,'');let n=0;
+for(const t of tasks){const frames=plain(c.fundamentalExecutionFramesV2(t)),visible=plain(c.taskExplanationFrames(t,t)),lines=c.explanationSource(t).split('\n');assert.equal(visible.kind,'state',t.id);assert.equal(visible.frames.length,frames.length,t.id);
+ for(const [i,f] of frames.entries()){assert.ok(f.sourceLine>0&&f.sourceLine<=lines.length&&compact(lines[f.sourceLine-1]).slice(f.sourceOffset,f.sourceOffset+compact(f.code).length)===compact(f.code),t.id+' exact source '+f.code);assert.equal(visible.frames[i].sourceLine,f.sourceLine,t.id);assert.equal(visible.frames[i].sourceOffset,f.sourceOffset,t.id);assert.equal(visible.frames[i].note,f.note,t.id);assert.ok(f.note.length>15&&!/NaN|undefined/.test(JSON.stringify(f)),t.id);}
+ const last=frames.at(-1);assert.equal(last.state.output??last.state.result,t.answers[0],t.id);
+ if(t.topic==='Go · Строки'){const s=frames[0].state.s;assert.deepEqual(frames[0].memory.blocks.UTF8,[...Buffer.from(s,'utf8')],t.id);if(t.templateId==='go-range-string'){let p=0;const offsets=[];for(const r of s){offsets.push(p);p+=Buffer.byteLength(r)}assert.deepEqual(frames.filter(f=>f.code==='for i:=range s').map(f=>f.state.i),offsets);assert.equal(last.state.last,offsets.at(-1));}}
+ if(t.templateId==='go-typed-nil'){const typed=t.code.includes('*MyError'),name=t.code.match(/var (\w+) error/)[1];assert.equal(last.state[name]===null,!typed);if(typed)assert.equal(last.state[name].type,'*MyError');if(name==='result')assert.equal(last.state.output,t.answers[0]);}
+ if(t.templateId==='final-interface-nil-pointer'){const typed=t.code.includes('any=p'),allocated=t.code.includes('new(');assert.equal(last.state.ok,typed);assert.equal(last.state.q===null,!allocated);assert.equal(last.state.v===null,!typed);}
+ if(t.templateId==='go-defer')assert.deepEqual(frames.map(f=>f.sourceLine),[1,2,3,2,1],t.id);
+ if(t.templateId==='go-defer-named'||t.templateId==='go-defer-unnamed'){const before=frames.find(f=>f.code.startsWith('return ')),after=frames.find(f=>f.code.startsWith('x+='));assert.ok(before&&after&&after.locals.x!==before.locals.x,t.id);assert.equal(Object.keys(last.locals).length,0);}
+ if(t.templateId==='final-defer-recover'){const panic=frames.findIndex(f=>f.code.startsWith('panic(')),recover=frames.findIndex(f=>f.code==='recover()!=nil');assert.ok(panic>0&&recover>panic);}
+ if(t.templateId==='final-defer-arg-order'){const call=frames.findIndex(f=>f.code==='f()'),registration=frames.findIndex(f=>f.code.startsWith('defer fmt.Println'));assert.ok(call<registration);assert.ok(frames.at(-1).code.startsWith('defer fmt.Println'));}
+ n+=frames.length;
+}console.log('PASS:',tasks.length,'string/interface/error/fundamental tasks,',n,'source-bound frames');
