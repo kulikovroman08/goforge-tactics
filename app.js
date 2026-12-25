@@ -1,5 +1,5 @@
 "use strict";
-window.GOFORGE_APP_BUILD="v29.5";
+window.GOFORGE_APP_BUILD="v29.6";
 const TASKS=window.TASKS, byId=new Map(TASKS.map(t=>[t.id,t])), KEY="goforge-tactics-v1", day=86400000;
 const view=document.getElementById("view"), notice=document.getElementById("notice");
 const fresh=()=>({version:1,attempts:[],active:null,recent:[],reports:[],mode:"mix",topic:null});
@@ -153,7 +153,7 @@ function interactiveTaskExplanation(t,current){
  if(f.memory&&(Object.keys(f.memory.blocks||{}).length||Object.keys(f.memory.headers||{}).length||Object.keys(f.memory.records||{}).length||Object.keys(f.memory.links||{}).length)){
  root.append(el("h3","Схема памяти"));root.append(el("small","A, B, M и другие буквы — условные метки памяти, а не переменные Go или реальные адреса."));
  for(const [name,h] of Object.entries(f.memory.headers||{})){const group=el("div",undefined,"trace-variable memory-header"+(JSON.stringify(h)!==JSON.stringify(prev?.memory?.headers?.[name])?" trace-changed":""));group.append(el("strong",name+(h.array===null?" → nil":" → массив "+h.array+", начало ["+h.offset+"]")),el("p","len = "+h.len+" · cap "+(h.cap===null?"≥ "+h.len+" (точная ёмкость не задана)":"= "+h.cap)));root.append(group);}
- for(const [name,data] of Object.entries(f.memory.blocks||{})){cells("Память "+name+" · "+(Object.values(f.memory.headers||{}).some(h=>h.array===name&&h.cap===null)?"известные ячейки":"ячейки массива"),data,prev?.memory?.blocks?.[name]);}
+ for(const [name,data] of Object.entries(f.memory.blocks||{})){cells(name==="UTF8"?"UTF-8 · байты в строке":"Память "+name+" · "+(Object.values(f.memory.headers||{}).some(h=>h.array===name&&h.cap===null)?"известные ячейки":"ячейки массива"),data,prev?.memory?.blocks?.[name]);}
  for(const [name,target] of Object.entries(f.memory.links||{})){root.append(el("p",name+" → "+(target??"nil"),"trace-variable"));}
  for(const [name,data] of Object.entries(f.memory.records||{})){const group=el("div",undefined,"trace-group");group.append(el("strong",(name==="M"?"Таблица ":"Объект ")+name));if(!Object.keys(data).length)group.append(el("p","Пусто"));for(const [key,value] of Object.entries(data)){const row=el("div",undefined,"trace-variable"+(JSON.stringify(prev?.memory?.records?.[name]?.[key])!==JSON.stringify(value)?" trace-changed":""));row.append(el("small",key),el("strong",display(value)));group.append(row);}root.append(group);if(name==="M")root.append(el("small","Порядок показа записей условный, не порядок обхода Go map."));}
  }
