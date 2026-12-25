@@ -17,7 +17,7 @@ try{
  const ids=await page.evaluate(()=>{
   const topics=[...new Set(TASKS.map(t=>t.topic))];
   const sample=topics.map(topic=>TASKS.find(t=>t.topic===topic&&!t.lab).id);
-  const algorithmTemplates=[...new Set(TASKS.filter(t=>["Алгоритмы","Go · Указатели","Go · Слайсы","Go · Map","Go · Структуры","Go · Циклы","Go · Функции","Go · Строки","Go · Интерфейсы","Go · Ошибки","Go · Фундамент","Go · Runtime","Go · Generics","Concurrency","PostgreSQL","Kafka","Redis"].includes(t.topic)).map(t=>t.templateId))].map(id=>TASKS.find(t=>t.templateId===id).id);
+  const algorithmTemplates=[...new Set(TASKS.filter(t=>["Алгоритмы","Go · Указатели","Go · Слайсы","Go · Map","Go · Структуры","Go · Циклы","Go · Функции","Go · Строки","Go · Интерфейсы","Go · Ошибки","Go · Фундамент","Go · Runtime","Go · Generics","Concurrency","PostgreSQL","Kafka","Redis","HTTP","gRPC","Сети","Observability"].includes(t.topic)).map(t=>t.templateId))].map(id=>TASKS.find(t=>t.templateId===id).id);
   return [...new Set([...sample,...algorithmTemplates,"go-channel-buffer-gen-01","go-channel-close-gen-01","go-channel-nil-gen-02","conc4-select-priority-gen-01","conc4-channel-happens-before-gen-01","conc-select-default-gen-02","go-runtime-escape-gen-01","algo-merge-07","algo-insertion-step-01","algo-window-max-01","combo-reverse-01","go-assign-if-01","slice-copy-short-01","go-copy-overlap-01","backend-lab-kafka-outbox","backend-lab-sd-messenger","sql2-join-where-gen-02","final-interface-nil-pointer-03"].map(id=>byId.has(id)?id: TASKS.find(t=>t.templateId===id)?.id).filter(Boolean))];
  });
  async function prepare(id){
