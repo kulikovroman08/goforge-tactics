@@ -31,6 +31,8 @@ jobs:
       - run: node test-advanced-execution.mjs
       - run: node test-postgres-reasoning-v2.mjs
       - run: node test-messaging-reasoning-v2.mjs
+      - run: node test-transport-reasoning-v2.mjs
+      - run: go run test-http-conditional.go
       - run: node test-sync.mjs
       - run: node --check design-studio.js
       - run: node test-design.mjs

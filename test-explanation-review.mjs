@@ -73,7 +73,7 @@ for(const t of messaging){
 console.log('Reviewed messaging and cache reasoning:',messaging.length,'positions;',new Set(messaging.map(t=>t.templateId)).size,'families');
 const transports=tasks.filter(t=>['HTTP','gRPC','Сети','Observability'].includes(t.topic));
 for(const t of transports){
- const f=c.reviewedDomainReasoning(t);assert.ok(f.length>=2,t.id);
+ const f=c.transportReasoningV2(t);assert.ok(f.length>=2,t.id);
  assert.ok(f.every(f=>f.note?.trim()),t.id);
  assert.ok(!/NaN|undefined/.test(JSON.stringify(f)),t.id);
  assert.equal(c.taskExplanationFrames(t,t).frames.length,f.length,t.id);
