@@ -36,3 +36,16 @@ console.log('PASS: offline failure preserves progress and releases busy flag');
 
 x=await scenario({...fresh(),attempts:[attempt]},fresh(),{timeout:true});assert.equal(x.state.attempts.length,1);assert.equal(x.busy,false);assert.match(x.status,/timeout/);
 console.log("PASS: stalled request aborts and releases busy flag");
+
+// Presentation histories merge by position and latest timestamp regardless of
+// which session supplies the active task; attempts/XP are still independent.
+x=await scenario({...fresh(),active:active('ptr-copy-01'),sessionAt:30,shownTasks:[{id:'ptr-copy-01',at:10},{id:'ptr-copy-02',at:25}]},{...fresh(),active:active('slice-index-02'),sessionAt:40,attempts:[attempt],shownTasks:[{id:'ptr-copy-01',at:35},{id:'slice-index-02',at:40}]});
+assert.equal(x.state.active.id,'ptr-copy-01');
+assert.equal(x.state.attempts.length,1);
+assert.deepEqual(clone(x.state.shownTasks),[{id:'ptr-copy-02',at:25},{id:'ptr-copy-01',at:35},{id:'slice-index-02',at:40}]);
+assert.deepEqual(x.row.progress.shownTasks,clone(x.state.shownTasks));
+assert.equal(x.writes,1);
+x=await scenario({...fresh(),sessionAt:2,shownTasks:[{id:'ptr-copy-02',at:2}]},{...fresh(),sessionAt:3,attempts:[attempt]});
+assert.equal(x.state.attempts.length,1);
+assert.deepEqual(clone(x.state.shownTasks),[{id:'ptr-copy-02',at:2}]);
+console.log('PASS: cross-device presentation history merge; legacy remote progress preserved');

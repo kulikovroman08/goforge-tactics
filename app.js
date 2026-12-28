@@ -1,11 +1,11 @@
 "use strict";
-window.GOFORGE_APP_BUILD="v29.13";
+window.GOFORGE_APP_BUILD="v29.14";
 const TASKS=window.TASKS, byId=new Map(TASKS.map(t=>[t.id,t])), KEY="goforge-tactics-v1", day=86400000;
 const view=document.getElementById("view"), notice=document.getElementById("notice");
 const fresh=()=>({version:1,attempts:[],active:null,recent:[],reports:[],mode:"mix",topic:null});
 let state=fresh(), page="home", lastSaved=null, storageConflict=false;
 function validReports(r){return r===undefined||Array.isArray(r)&&r.every(x=>x&&typeof x.id==="string"&&Number.isInteger(x.step)&&x.step>=0&&["unclear","bug","explanation","other"].includes(x.reason)&&typeof x.note==="string"&&Number.isFinite(x.at)&&x.task&&typeof x.task.question==="string"&&Array.isArray(x.task.answers))}
-function valid(s){return s&&(s.sessionAt===undefined||Number.isFinite(s.sessionAt))&&(s.reportDeletes===undefined||Array.isArray(s.reportDeletes)&&s.reportDeletes.every(r=>r&&typeof r.id==="string"&&Number.isInteger(r.step)&&r.step>=0&&Number.isFinite(r.at)))&&(s.mixTopics===undefined||Array.isArray(s.mixTopics)&&s.mixTopics.every(x=>typeof x==="string"))&&validReports(s.reports)&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
+function valid(s){return s&&(s.sessionAt===undefined||Number.isFinite(s.sessionAt))&&(s.reportDeletes===undefined||Array.isArray(s.reportDeletes)&&s.reportDeletes.every(r=>r&&typeof r.id==="string"&&Number.isInteger(r.step)&&r.step>=0&&Number.isFinite(r.at)))&&(s.shownTasks===undefined||Array.isArray(s.shownTasks)&&s.shownTasks.every(x=>x&&typeof x.id==="string"&&Number.isFinite(x.at)&&x.at>=0))&&(s.mixTopics===undefined||Array.isArray(s.mixTopics)&&s.mixTopics.every(x=>typeof x==="string"))&&validReports(s.reports)&&s.version===1&&Array.isArray(s.attempts)&&Array.isArray(s.recent)&&s.attempts.every(a=>a&&typeof a.id==="string"&&typeof a.templateId==="string"&&typeof a.clean==="boolean"&&Number.isFinite(a.at))&&(!s.active||(byId.has(s.active.id)&&Array.isArray(s.active.order)&&s.active.order.length===4&&new Set(s.active.order).size===4&&s.active.order.every(i=>Number.isInteger(i)&&i>=0&&i<4)&&Array.isArray(s.active.bad)&&s.active.bad.every(i=>Number.isInteger(i)&&i>0&&i<4)&&typeof s.active.hint==="boolean"&&typeof s.active.solved==="boolean"&&(s.active.step===undefined||(Number.isInteger(s.active.step)&&s.active.step>=0&&s.active.step<(byId.get(s.active.id).steps?.length||1)))&&(s.active.moves===undefined||Array.isArray(s.active.moves)&&s.active.moves.every(x=>typeof x==="string"))&&(s.active.totalErrors===undefined||Number.isInteger(s.active.totalErrors)&&s.active.totalErrors>=0)))}
 try{const raw=localStorage.getItem(KEY);lastSaved=raw;if(raw){const parsed=JSON.parse(raw);if(valid(parsed))state={...parsed,reports:parsed.reports||[]};else notice.textContent="Сохранение не распознано. Импортируйте резервную копию."}}catch(e){notice.textContent="Хранилище недоступно: сделайте резервную копию."}
 function checkStorage(){
  if(storageConflict)return false;
@@ -31,15 +31,39 @@ function title(t){view.append(el("h2",t))}
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 const topics=()=>[...new Set(TASKS.map(t=>t.topic))];
 function progress(){const m=new Map();for(const a of state.attempts){const p=m.get(a.templateId)||{n:0,ok:0,streak:0,last:0,due:0};p.n++;p.ok+=Number(a.clean);p.streak=a.clean?p.streak+1:0;p.last=a.at;p.due=a.at+(a.clean?[1,3,7,14,30][Math.min(p.streak-1,4)]*day:0);m.set(a.templateId,p)}return m}
-function pick(){
- const p=progress(),now=Date.now(),recent=state.recent.slice(-5),ids=new Set(state.attempts.map(a=>a.id));
- const families=new Map(), flagged=new Set((state.reports||[]).map(r=>r.id));
- const labTopics=new Set(TASKS.filter(t=>t.lab&&!flagged.has(t.id)&&!["Concurrency","Code Review"].includes(t.topic)).map(t=>t.topic));
+// Keep the last presentation of each position (including skipped tasks).
+// Old backups have no shownTasks; their attempts and active task seed the queue.
+function presentationHistory(){
+ const seen=new Map();
+ for(const a of [...state.attempts,...(state.shownTasks||[])])if(byId.has(a.id))seen.set(a.id,Math.max(seen.get(a.id)??-1,a.at));
+ if(state.active&&!seen.has(state.active.id))seen.set(state.active.id,state.sessionAt??Date.now());
+ return seen;
+}
+function rememberShown(id){
+ const history=state.shownTasks||[];
+ const at=Math.max(Date.now(),history.reduce((n,x)=>Math.max(n,x.at),0)+1);
+ state.shownTasks=[...history.filter(x=>x.id!==id),{id,at}];
+}
+function topicCounts(){
+ const attempted=new Set(state.attempts.map(a=>a.id)),clean=new Set(state.attempts.filter(a=>a.clean).map(a=>a.id));
+ const flagged=new Set((state.reports||[]).map(r=>r.id)),counts=new Map();
  for(const t of TASKS){
-  if(flagged.has(t.id))continue;
-  if(state.mode!=="review"&&labTopics.has(t.topic)&&!t.lab)continue;
-  if(state.mode==="topic"&&t.topic!==state.topic)continue;
-  if(state.mode==="review"&&!(p.has(t.templateId)&&p.get(t.templateId).streak===0))continue;
+  const c=counts.get(t.topic)||{total:0,completed:0,clean:0,new:0,deferred:0};
+  c.total++;
+  if(attempted.has(t.id)){c.completed++;if(clean.has(t.id))c.clean++}
+  else if(flagged.has(t.id))c.deferred++;
+  else c.new++;
+  counts.set(t.topic,c);
+ }
+ return counts;
+}
+function pick(){
+ const p=progress(),now=Date.now(),attempted=new Set(state.attempts.map(a=>a.id)),seen=presentationHistory();
+ const families=new Map(),flagged=new Set((state.reports||[]).map(r=>r.id));
+ let availableTasks=TASKS.filter(t=>!flagged.has(t.id)&&(state.mode!=="topic"||t.topic===state.topic)&&(state.mode!=="review"||p.has(t.templateId)&&p.get(t.templateId).streak===0));
+ const alternatives=availableTasks.filter(t=>t.id!==state.active?.id);
+ if(alternatives.length)availableTasks=alternatives;
+ for(const t of availableTasks){
   if(!families.has(t.templateId))families.set(t.templateId,[]);
   families.get(t.templateId).push(t);
  }
@@ -47,35 +71,54 @@ function pick(){
  if(state.mode==="mix"){
   const available=[...new Set(keys.map(k=>families.get(k)[0].topic))];
   const recentTopics=(state.mixTopics||state.attempts.slice(-28).map(a=>a.topic)).filter(x=>available.includes(x));
-  const last=recentTopics.slice(-1)[0];
-  const candidates=available.filter(x=>x!==last);
+  const last=recentTopics.at(-1),candidates=available.filter(x=>x!==last);
   const pool=candidates.length?candidates:available;
-  // Choose the least recently visited topic; randomize ties.
   const oldest=Math.min(...pool.map(x=>recentTopics.lastIndexOf(x)));
   const selected=shuffle(pool.filter(x=>recentTopics.lastIndexOf(x)===oldest))[0];
   keys=keys.filter(k=>families.get(k)[0].topic===selected);
  }
- const far=keys.filter(k=>!recent.includes(k));if(far.length)keys=far;
- const groups=[keys.filter(k=>p.has(k)&&p.get(k).streak===0),keys.filter(k=>p.has(k)&&p.get(k).streak>0&&p.get(k).due<=now),keys.filter(k=>!p.has(k)),keys.filter(k=>p.has(k)&&p.get(k).streak>0&&p.get(k).due>now)];
- const r=Math.random(),order=r<.4?[0,1,2,3]:r<.75?[1,2,0,3]:[2,0,1,3];
- for(const index of order){
-  const group=groups[index];if(!group.length)continue;
-  const candidates=group.map(k=>{
-   const variants=families.get(k),unseen=variants.filter(t=>!ids.has(t.id)),pool=unseen.length?unseen:variants;
-   const history=state.attempts.filter(a=>a.topic===pool[0].topic).slice(-20);
-   const rate=history.length>=5?history.filter(a=>a.clean).length/history.length:.5;
-   const target=rate>=.8?3:rate>=.5?2:1;
-   const preferred=pool.filter(t=>t.difficulty<=target);
-   return {pool,preferred};
-  });
-  const eligible=candidates.filter(c=>c.preferred.length);
-  const prefer=eligible.length&&Math.random()<.8;
-  const selected=shuffle(prefer?eligible:candidates)[0];
-  return shuffle(prefer?selected.preferred:selected.pool)[0];
+ // Family recency includes skipped questions, not just completed attempts.
+ const lastByFamily=new Map();
+ for(const [id,at] of seen){
+  const k=byId.get(id)?.templateId;
+  if(k)lastByFamily.set(k,Math.max(lastByFamily.get(k)??-1,at));
  }
- return null;
+ const recent=new Set(keys.filter(k=>lastByFamily.has(k))
+  .sort((a,b)=>lastByFamily.get(b)-lastByFamily.get(a))
+  .slice(0,Math.min(3,keys.length-1)));
+ const away=ks=>{const far=ks.filter(k=>!recent.has(k));return far.length?far:ks};
+ const never=keys.filter(k=>families.get(k).some(t=>!seen.has(t.id)));
+ const incomplete=keys.filter(k=>families.get(k).some(t=>!attempted.has(t.id)));
+ // A never-presented variant takes priority over an abandoned one. Spaced
+ // reviews are allowed deliberately; they must not starve new material.
+ const freshKeys=never.length?never:incomplete;
+ const due=keys.filter(k=>!recent.has(k)&&p.has(k)&&(p.get(k).streak===0||p.get(k).due<=now));
+ let pool;
+ if(state.mode==="review")pool=away(keys);
+ else if(due.length&&(!freshKeys.length||Math.random()<1/3))pool=due;
+ else if(freshKeys.length)pool=away(freshKeys);
+ else pool=away(keys);
+ // Visit every unseen family before returning to a familiar one. After
+ // that, randomize among the three oldest families so a second pass does
+ // not simply replay the first. Difficulty cannot permanently hide a type.
+ const newFamilies=pool.filter(k=>!lastByFamily.has(k));
+ if(newFamilies.length)pool=newFamilies;
+ else pool=pool.sort((a,b)=>lastByFamily.get(a)-lastByFamily.get(b)).slice(0,3);
+ const candidates=pool.map(k=>{
+  const variants=families.get(k),unshown=variants.filter(t=>!seen.has(t.id)),unattempted=variants.filter(t=>!attempted.has(t.id));
+  let available=unshown.length?unshown:unattempted.length?unattempted:variants;
+  const least=Math.min(...available.map(t=>seen.get(t.id)??-1));
+  available=available.filter(t=>(seen.get(t.id)??-1)===least);
+  const history=state.attempts.filter(a=>a.topic===available[0].topic).slice(-20);
+  const rate=history.length>=5?history.filter(a=>a.clean).length/history.length:.5;
+  const target=rate>=.8?3:rate>=.5?2:1;
+  return {pool:available,preferred:available.filter(t=>t.difficulty<=target)};
+ });
+ const eligible=candidates.filter(c=>c.preferred.length);
+ const prefer=eligible.length&&Math.random()<.8,selected=shuffle(prefer?eligible:candidates)[0];
+ return shuffle(prefer?selected.preferred:selected.pool)[0];
 }
-function next(){if(!checkStorage())return;const t=pick();if(!t){state.active=null;save();go("home");notice.textContent=state.mode==="review"?"Нет неотмеченных ошибок в этом режиме.":"Нет доступных неотмеченных задач.";return}if(state.mode==="mix")state.mixTopics=[...(state.mixTopics||state.attempts.slice(-28).map(a=>a.topic)),t.topic].slice(-28);state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
+function next(){if(!checkStorage())return;const t=pick();if(!t){state.active=null;save();go("home");notice.textContent=state.mode==="review"?"Нет неотмеченных ошибок в этом режиме.":"Нет доступных неотмеченных задач.";return}if(state.active&&!state.active.solved&&!(state.shownTasks||[]).some(x=>x.id===state.active.id))rememberShown(state.active.id);rememberShown(t.id);if(state.mode==="mix")state.mixTopics=[...(state.mixTopics||state.attempts.slice(-28).map(a=>a.topic)),t.topic].slice(-28);state.active={id:t.id,order:shuffle([0,1,2,3]),bad:[],hint:false,shown:false,solved:false,step:0,moves:[],totalErrors:0,usedHelp:false};save();go("game")}
 function start(mode,topic=null){if(!checkStorage())return;if(state.active&&!state.active.solved&&!confirm("Начать новую задачу вместо текущей?"))return;state.mode=mode;state.topic=topic;next()}
 function steps(t){return t.steps||[{question:t.question,answers:t.answers,hint:t.hint}]}
 function finish(shown=false){
@@ -181,8 +224,8 @@ function studyButtons(t,current){
  view.append(button("Скопировать вопрос для ChatGPT",async()=>{if(!studyHelp())return;const prompt=studyPrompt(t,current);try{await navigator.clipboard.writeText(prompt);notice.textContent="Вопрос скопирован. Вставь его в чат проекта GoForge."}catch{const p=panel(),input=el("textarea");input.value=prompt;input.rows=8;p.append(input);input.select?.();notice.textContent="Скопируй вопрос вручную."}},"wide"));
 }
 function go(p){if(p!=="design")window.stopDesignFlow?.();page=p;render();window.scrollTo(0,0)}
-function render(){view.replaceChildren();document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";if(page==="design"){window.renderDesign(view);return}if(page==="labs"){window.renderLabs(view,window.labTopic);return}if(page==="writing"){window.renderWriting(view);return}if(page==="home"){title("Тренировка");view.append(button("System Design · конструктор",()=>go("design"),"wide primary"),button("Интерактивные лаборатории",()=>go("labs"),"wide"),button("Пишем руками",()=>{window.openWriting();go("writing")},"wide primary"));const p=panel();p.append(el("small","Все 28 тем по очереди · адаптивная сложность"),el("h2","Ежедневная игра"),button(state.mode==="mix"&&state.active&&!state.active.solved?"Продолжить микс":"Играть — все темы",()=>state.mode==="mix"&&state.active&&!state.active.solved?go("game"):start("mix"),"wide primary"));if(state.mode!=="mix"&&state.active&&!state.active.solved)p.append(button("Продолжить "+(state.mode==="topic"?state.topic:"работу над ошибками"),()=>go("game"),"wide"));const g=el("div",undefined,"grid");g.append(button("Работа над ошибками",()=>start("review")),button("System Design · вопросы",()=>start("topic","System Design")),button("Все темы",()=>go("topics")),button("Статистика",()=>go("stats")));view.append(g,button("На разбор · "+(state.reports||[]).length,()=>go("reports"),"wide"),el("p",TASKS.length+" позиций · "+new Set(TASKS.map(t=>t.templateId)).size+" шаблонов","muted"));return}
-if(page==="topics"){title("Темы");view.append(button("System Design · конструктор",()=>go("design"),"wide primary"),button("Лаборатории технологий",()=>go("labs"),"wide"));for(const t of topics()){const guided=["Redis","PostgreSQL","Kafka","HTTP","gRPC","Сети","Production","Observability"].includes(t);if(guided)view.append(button(t+" · изучить на практике",()=>{window.labTopic=t;go("labs")},"wide primary"));view.append(button(t+" · задачи "+TASKS.filter(x=>x.topic===t).length,()=>start("topic",t),"wide"));if(window.GoForgeWriting?.bank[t])view.append(button(t+" · пишем руками",()=>{window.openWriting(t);go("writing")},"wide"));}return}
+function render(){view.replaceChildren();document.getElementById("xp").textContent=state.attempts.filter(a=>a.clean).length*10+" XP";if(page==="design"){window.renderDesign(view);return}if(page==="labs"){window.renderLabs(view,window.labTopic);return}if(page==="writing"){window.renderWriting(view);return}if(page==="home"){title("Тренировка");view.append(button("System Design · конструктор",()=>go("design"),"wide primary"),button("Интерактивные лаборатории",()=>go("labs"),"wide"),button("Пишем руками",()=>{window.openWriting();go("writing")},"wide primary"));const p=panel();p.append(el("small","Все 28 тем · новые задачи и повторение по интервалам"),el("h2","Ежедневная игра"),button(state.mode==="mix"&&state.active&&!state.active.solved?"Продолжить микс":"Играть — все темы",()=>state.mode==="mix"&&state.active&&!state.active.solved?go("game"):start("mix"),"wide primary"));if(state.mode!=="mix"&&state.active&&!state.active.solved)p.append(button("Продолжить "+(state.mode==="topic"?state.topic:"работу над ошибками"),()=>go("game"),"wide"));const g=el("div",undefined,"grid");g.append(button("Работа над ошибками",()=>start("review")),button("System Design · вопросы",()=>start("topic","System Design")),button("Все темы",()=>go("topics")),button("Статистика",()=>go("stats")));view.append(g,button("На разбор · "+(state.reports||[]).length,()=>go("reports"),"wide"),el("p",TASKS.length+" позиций · "+new Set(TASKS.map(t=>t.templateId)).size+" шаблонов","muted"));return}
+if(page==="topics"){title("Темы");view.append(button("System Design · конструктор",()=>go("design"),"wide primary"),button("Лаборатории технологий",()=>go("labs"),"wide"));const counts=topicCounts();for(const t of topics()){const guided=["Redis","PostgreSQL","Kafka","HTTP","gRPC","Сети","Production","Observability"].includes(t);if(guided)view.append(button(t+" · изучить на практике",()=>{window.labTopic=t;go("labs")},"wide primary"));const c=counts.get(t);view.append(button(t+" · задачи "+c.total+" · пройдено "+c.completed+" · новых "+c.new+(c.deferred?" · на разбор "+c.deferred:""),()=>start("topic",t),"wide"));if(window.GoForgeWriting?.bank[t])view.append(button(t+" · пишем руками",()=>{window.openWriting(t);go("writing")},"wide"));}return}
 if(page==="game"){
  const a=state.active;if(!a){go("home");return}
  const t=byId.get(a.id),all=steps(t),i=a.step||0,current=all[i];
@@ -220,7 +263,7 @@ if(page==="reports"){
   const options=el("details"),summary=el("summary","Ответы и объяснение");options.append(summary,...r.task.answers.map((x,i)=>el("p",(i===0?"Эталон: ":"Вариант: ")+x)),el("p",r.task.explanation));p.append(options,button("Снять отметку",()=>{if(confirm("Убрать задачу из списка разбора?"))removeReport(r.id,r.step)},"wide"));
  }return
 }
-if(page==="stats"){title("Прогресс");const n=state.attempts.length,ok=state.attempts.filter(a=>a.clean).length;const p=panel();p.append(el("h2",ok+" / "+n),el("p","Самостоятельно · "+(n?Math.round(100*ok/n):0)+"%"),el("p","Ошибок: "+state.attempts.reduce((s,a)=>s+(a.errors||0),0)+" · с подсказками: "+state.attempts.filter(a=>a.hint).length));for(const topic of topics()){const a=state.attempts.filter(x=>x.topic===topic),k=a.filter(x=>x.clean).length;const p=panel(),line=el("div",undefined,"line");line.append(el("span",topic),el("span",k+"/"+a.length));const bar=el("div",undefined,"bar"),span=el("span");span.style.width=(a.length?100*k/a.length:0)+"%";bar.append(span);p.append(line,bar)}return}
+if(page==="stats"){title("Прогресс");const n=state.attempts.length,ok=state.attempts.filter(a=>a.clean).length;const p=panel();p.append(el("h2",ok+" / "+n),el("p","Самостоятельно · "+(n?Math.round(100*ok/n):0)+"%"),el("p","Ошибок: "+state.attempts.reduce((s,a)=>s+(a.errors||0),0)+" · с подсказками: "+state.attempts.filter(a=>a.hint).length));const counts=topicCounts();for(const topic of topics()){const a=state.attempts.filter(x=>x.topic===topic),k=a.filter(x=>x.clean).length,c=counts.get(topic);const p=panel(),line=el("div",undefined,"line");line.append(el("span",topic),el("span",k+"/"+a.length));const bar=el("div",undefined,"bar"),span=el("span");span.style.width=(a.length?100*k/a.length:0)+"%";bar.append(span);p.append(line,bar,el("small","Пройдено "+c.completed+" из "+c.total+" · самостоятельно "+c.clean+" · новых "+c.new+(c.deferred?" · на разбор "+c.deferred:"")))}return}
 if(page==="settings"){title("Настройки");if(typeof cloudPanel==="function")cloudPanel();const p=panel();p.append(el("p","Прогресс хранится на этом устройстве. Очистка данных браузера может его удалить."),button("Экспорт прогресса",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="goforge-progress-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)},"wide"));const f=el("input");f.type="file";f.accept=".json,application/json";f.hidden=true;f.onchange=async()=>{try{const s=JSON.parse(await f.files[0].text());if(!valid(s))throw Error("Неверный формат");if(confirm("Заменить текущий прогресс резервной копией?")){if(!checkStorage())return;const previous=state;state={...s,reports:s.reports||[]};if(save()){go("home");notice.textContent="Прогресс импортирован."}else{state=previous;render()}}}catch(e){notice.textContent="Не удалось импортировать: "+e.message}};p.append(button("Импорт прогресса",()=>f.click(),"wide"),f);view.append(el("p","Установка: меню Chrome → Добавить на главный экран / Установить приложение.","muted"));return}}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.page));render();if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{notice.textContent="Офлайн-режим не активирован."});
 
