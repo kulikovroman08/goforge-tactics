@@ -6,6 +6,8 @@ let cloudSession=null,cloudBusy=false,cloudTimer=null,cloudStatus="Не подк
 function mergeProgress(local,remote){
  const attempts=new Map();
  for(const a of [...remote.attempts,...local.attempts])attempts.set(JSON.stringify([a.id,a.at,a.clean,a.errors||0,!!a.hint]),a);
+ const shown=new Map();
+ for(const a of [...(remote.shownTasks||[]),...(local.shownTasks||[])])if(!shown.has(a.id)||shown.get(a.id).at<a.at)shown.set(a.id,a);
  const reports=new Map();
  for(const r of [...(remote.reports||[]),...(local.reports||[])]){const k=JSON.stringify([r.id,r.step]);if(!reports.has(k)||reports.get(k).at<=r.at)reports.set(k,r)}
  const deleted=new Map();
@@ -13,7 +15,7 @@ function mergeProgress(local,remote){
  for(const [k,r] of reports)if(deleted.has(k)&&deleted.get(k).at>=r.at)reports.delete(k);
  const latest=s=>Math.max(s.sessionAt||0,s.attempts.reduce((n,a)=>Math.max(n,a.at),0),(s.reports||[]).reduce((n,r)=>Math.max(n,r.at),0));
  const preferred=latest(local)>=latest(remote)?local:remote;
- return {...preferred,...(deleted.size?{reportDeletes:[...deleted.values()].sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id)||a.step-b.step)}:{}),attempts:[...attempts.values()].sort((a,b)=>a.at-b.at),reports:[...reports.values()].sort((a,b)=>a.at-b.at)};
+ return {...preferred,...(local.shownTasks||remote.shownTasks?{shownTasks:[...shown.values()].sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id))}:{}),...(deleted.size?{reportDeletes:[...deleted.values()].sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id)||a.step-b.step)}:{}),attempts:[...attempts.values()].sort((a,b)=>a.at-b.at),reports:[...reports.values()].sort((a,b)=>a.at-b.at)};
 }
 // JSONB may reorder object keys; compare values, not serialization order.
 function sameProgress(a,b){

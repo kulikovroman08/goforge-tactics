@@ -207,11 +207,16 @@ console.log('OK: 120 search/window/prefix/two-pointer traces and final states');
 a.run('state=fresh();state.mode="topic"');
 for(const topic of ["PostgreSQL","Kafka","Redis","HTTP","gRPC","Сети","Docker","Kubernetes","Observability","Production","Тестирование","Go · Архитектура","System Design"]){
  a.run('state.topic='+JSON.stringify(topic));
- assert.equal(a.run('pick().lab'),true,topic);
+ // Both ordinary questions and practical scenarios must be selectable.
+ const ids=a.run('TASKS.filter(t=>t.topic===state.topic).map(t=>t.id)');
+ const picked=new Set();
+ for(let i=0;i<ids.length;i++){a.run('next()');picked.add(a.run('state.active.id'))}
+ assert.equal(picked.size,ids.length,topic);
+ assert.ok(a.run('TASKS.some(t=>t.topic===state.topic&&t.lab)'),topic);
 }
 assert.equal(a.run('TASKS.filter(t=>t.lab).length'),28);
 assert.equal(a.run('TASKS.filter(t=>t.lab).every(t=>t.intro&&t.steps.every(s=>s.explanation)&&studyModule(t))'),true);
-console.log("OK: backend labs and topic selection");
+console.log("OK: all backend positions, including practical scenarios, are selectable");
 
 const coverage=a.run("taskExplanationCoverage(TASKS)");assert.equal(Object.keys(coverage).length,28);for(const [topic,c] of Object.entries(coverage)){assert.equal(c.total,c.state+c.reasoning,topic);assert.ok(c.total>0)}assert.equal(a.run('taskExplanationFrames(byId.get("algo-bubble-pass-01"),byId.get("algo-bubble-pass-01")).kind'),"state");assert.ok(a.run('taskExplanationFrames(byId.get("algo-bubble-pass-01"),byId.get("algo-bubble-pass-01")).frames.length')>3);console.log("Explanation coverage by topic",JSON.stringify(coverage));
 
