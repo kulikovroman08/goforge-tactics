@@ -43,5 +43,30 @@ try{
  assert.equal(await page.locator('#xp').innerText(),'280 XP');
  assert.deepEqual(errors,[]);
  console.log('PASS: 28 mobile topic entries, different first/second families, real answers, total/new/completed counters, XP, reload and reentry');
+ // New browser context: repeated errors must not hide unseen Map types.
+ const mapContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+ const mapPage=await mapContext.newPage();
+ mapPage.on('pageerror',e=>errors.push(String(e)));
+ await mapPage.goto(origin);
+ await mapPage.waitForFunction(()=>typeof TASKS!=='undefined'&&TASKS.length===2526);
+ await mapPage.locator('nav button[data-page="topics"]').click();
+ await mapPage.getByRole('button',{name:'Go · Map · задачи 100 · пройдено 0 · новых 100',exact:true}).click();
+ const mapFamilies=new Set(),mapIds=new Set();
+ for(let i=0;i<10;i++){
+  const t=await mapPage.evaluate(()=>({id:state.active.id,family:byId.get(state.active.id).templateId,answers:steps(byId.get(state.active.id)).map(s=>s.answers)}));
+  assert.ok(!mapFamilies.has(t.family),'Map repeated a type before seeing all ten: '+t.family);
+  mapFamilies.add(t.family);mapIds.add(t.id);
+  if(i<4)await mapPage.getByRole('button',{name:t.answers[0][1],exact:true}).first().click();
+  for(const answers of t.answers)await mapPage.getByRole('button',{name:answers[0],exact:true}).first().click();
+  assert.equal(await mapPage.evaluate(()=>state.active.solved),true);
+  if(i<9)await mapPage.getByRole('button',{name:'Следующая задача',exact:true}).click();
+ }
+ assert.equal(mapFamilies.size,10);assert.equal(mapIds.size,10);
+ assert.equal(await mapPage.locator('#xp').innerText(),'60 XP');
+ await mapPage.locator('nav button[data-page="topics"]').click();
+ assert.ok(await mapPage.getByRole('button',{name:'Go · Map · задачи 100 · пройдено 10 · новых 90',exact:true}).isVisible());
+ assert.deepEqual(errors,[]);
+ console.log('PASS: Map mobile, four errors and ten distinct types; 60 XP');
+ await mapContext.close();
  await context.close();
 }finally{await browser?.close();server?.kill()}

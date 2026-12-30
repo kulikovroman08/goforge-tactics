@@ -54,27 +54,56 @@ for(const topic of topics){
 assert.equal(solved,2526);
 console.log('PASS: all 2526 positions reachable with clean answers; unique completion counters');
 
-// Due errors are delayed until different types, then return in a new variant.
+// Regression: v29.14 could loop four failed families indefinitely with a
+// review-preferring RNG. Even all-wrong answers must open all unfamiliar
+// types first, and all distinct positions before any exact repeat.
+let wrongTotal=0;
+run('Math.random=()=>0');
+for(const topic of topics){
+ run('state=fresh();state.mode="topic";state.topic='+JSON.stringify(topic));
+ const result=run(`(()=>{
+  const bank=TASKS.filter(t=>t.topic===state.topic),ids=new Set(),types=new Set();
+  const familyCount=new Set(bank.map(t=>t.templateId)).size,rounds=[];
+  for(let i=0;i<bank.length;i++){
+   const t=pick();if(!t||ids.has(t.id))throw Error('Repeated after errors: '+t?.id);
+   ids.add(t.id);types.add(t.templateId);
+   if(i===familyCount-1&&types.size!==familyCount)throw Error('Errors hid unfamiliar families in '+state.topic);
+   if(state.topic==="Go · Map"){
+    rounds.push(t.templateId);
+    if((i+1)%10===0&&new Set(rounds.slice(-10)).size!==10)throw Error('Map round is too repetitive');
+   }
+   rememberShown(t.id);state.active={id:t.id,solved:true};
+   state.attempts.push({id:t.id,templateId:t.templateId,topic:t.topic,clean:false,at:Date.now()});
+  }
+  return ids.size;
+ })()`);
+ wrongTotal+=result;
+}
+assert.equal(wrongTotal,2526);
+console.log('PASS: all-wrong regression covers 28 topics, 2526 positions, all 528 families first, ten diverse Map rounds');
+
+// A failed family comes back after the first tour of unfamiliar types, using
+// a different variant. Explicit error review still focuses it immediately.
 run('state=fresh();state.mode="topic";state.topic="Go · Указатели";Math.random=()=>0');
 run(`state.active={id:"ptr-copy-01",solved:true};rememberShown(state.active.id);
  state.attempts=[{id:"ptr-copy-01",templateId:"ptr-copy",topic:state.topic,clean:false,at:Date.now()}]`);
-for(let i=0;i<3;i++){
- const family=run('pick().templateId');assert.notEqual(family,'ptr-copy');
- run('const t'+i+'=pick();rememberShown(t'+i+'.id);state.active={id:t'+i+'.id,solved:false}');
+const pointerFamilies=run('new Set(TASKS.filter(t=>t.topic===state.topic).map(t=>t.templateId)).size');
+for(let i=0;i<pointerFamilies-1;i++){
+ assert.notEqual(run('pick().templateId'),'ptr-copy');
+ run('(()=>{const t=pick();rememberShown(t.id);state.active={id:t.id,solved:false}})()');
 }
 assert.equal(run('pick().templateId'),'ptr-copy');
 assert.notEqual(run('pick().id'),'ptr-copy-01');
-console.log('PASS: failed family delayed for three other families and revisited using another position');
+run('state.mode="review"');assert.equal(run('pick().templateId'),'ptr-copy');
+console.log('PASS: errors revisited with new variants after new family tour; focused review retained');
 
-// The original due interval is honored when there are new families to learn.
+// The original due interval remains a preference inside the diverse pool.
 run('state=fresh();state.mode="topic";state.topic="Go · Указатели";state.attempts=[{id:"ptr-copy-01",templateId:"ptr-copy",topic:state.topic,clean:true,at:Date.now()}]');
 assert.notEqual(run('pick().templateId'),'ptr-copy');
+for(let i=0;i<pointerFamilies-1;i++)run('(()=>{const t=pick();rememberShown(t.id);state.active={id:t.id,solved:false}})()');
 run('state.attempts[0].at=Date.now()-2*86400000');
-// A migrated one-item history is recent. After three other presentations,
-// the now-due family becomes eligible for spaced review.
-for(let i=0;i<3;i++)run('(()=>{const t=pick();rememberShown(t.id);state.active={id:t.id,solved:false}})()');
 assert.equal(run('pick().templateId'),'ptr-copy');
-console.log('PASS: future clean reviews secondary, elapsed intervals eligible');
+console.log('PASS: elapsed clean review eligible after unfamiliar families');
 
 // Persist across entry, reload, and older backup migration.
 storage.clear();run=launch(18);

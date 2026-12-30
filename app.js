@@ -1,5 +1,5 @@
 "use strict";
-window.GOFORGE_APP_BUILD="v29.14";
+window.GOFORGE_APP_BUILD="v29.15";
 const TASKS=window.TASKS, byId=new Map(TASKS.map(t=>[t.id,t])), KEY="goforge-tactics-v1", day=86400000;
 const view=document.getElementById("view"), notice=document.getElementById("notice");
 const fresh=()=>({version:1,attempts:[],active:null,recent:[],reports:[],mode:"mix",topic:null});
@@ -92,18 +92,32 @@ function pick(){
  // A never-presented variant takes priority over an abandoned one. Spaced
  // reviews are allowed deliberately; they must not starve new material.
  const freshKeys=never.length?never:incomplete;
- const due=keys.filter(k=>!recent.has(k)&&p.has(k)&&(p.get(k).streak===0||p.get(k).due<=now));
+ const due=new Set(keys.filter(k=>!recent.has(k)&&p.has(k)&&(p.get(k).streak===0||p.get(k).due<=now)));
+ const newFamilies=keys.filter(k=>!lastByFamily.has(k));
  let pool;
- if(state.mode==="review")pool=away(keys);
- else if(due.length&&(!freshKeys.length||Math.random()<1/3))pool=due;
- else if(freshKeys.length)pool=away(freshKeys);
- else pool=away(keys);
- // Visit every unseen family before returning to a familiar one. After
- // that, randomize among the three oldest families so a second pass does
- // not simply replay the first. Difficulty cannot permanently hide a type.
- const newFamilies=pool.filter(k=>!lastByFamily.has(k));
- if(newFamilies.length)pool=newFamilies;
- else pool=pool.sort((a,b)=>lastByFamily.get(a)-lastByFamily.get(b)).slice(0,3);
+ if(state.mode==="review")pool=away(keys).sort((a,b)=>(lastByFamily.get(a)??-1)-(lastByFamily.get(b)??-1)).slice(0,3);
+ // A failed answer must not interrupt the first tour of unfamiliar types.
+ else if(newFamilies.length)pool=newFamilies;
+ else {
+  pool=away(freshKeys.length?freshKeys:keys);
+  if(freshKeys.length){
+   // Balance the number of distinct positions presented in each family.
+   // In Map, this gives every type one variant per round, even if all
+   // answers are wrong. A due family cannot monopolize new material.
+   const exposures=new Map();
+   for(const id of seen.keys()){
+    const k=byId.get(id)?.templateId;
+    if(k)exposures.set(k,(exposures.get(k)||0)+1);
+   }
+   const least=Math.min(...pool.map(k=>exposures.get(k)||0));
+   pool=pool.filter(k=>(exposures.get(k)||0)===least);
+  }
+  // Spaced review is a preference inside the diverse candidate pool, not
+  // a separate path which can repeatedly bypass the rest of the topic.
+  pool=pool.sort((a,b)=>(lastByFamily.get(a)??-1)-(lastByFamily.get(b)??-1)).slice(0,3);
+  const review=pool.filter(k=>due.has(k));
+  if(review.length&&Math.random()<1/3)pool=review;
+ }
  const candidates=pool.map(k=>{
   const variants=families.get(k),unshown=variants.filter(t=>!seen.has(t.id)),unattempted=variants.filter(t=>!attempted.has(t.id));
   let available=unshown.length?unshown:unattempted.length?unattempted:variants;
